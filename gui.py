@@ -23,7 +23,7 @@ from src.managers.log_manager import LoggerTable
 from src.managers.summary_manager import SummaryManager
 from src.preview import PreviewCommand, PreviewSession, preview_fingerprint
 from src.preview_gui import PreviewWindow
-from src.recovery import RecoveryStore
+from src.recovery import RecoveryStore, recovery_settings
 
 APP_NAME = "BUIDL"
 ACCENT = "#6C63FF"
@@ -216,18 +216,18 @@ class BuidlApp(ctk.CTk):
             self.recovery.complete()
             return
         try:
-            options = document["options"]
-            values = {"url_entry": document["url"], "cookies_entry": document.get("cookies_file") or "",
-                      "output_entry": recovery_output_directory(document),
-                      "workers_entry": options["workers"], "connections_entry": options["connections"],
-                      "retries_entry": options["max_retries"], "pages_entry": options["max_pages"],
-                      "delay_entry": options["delay"], "ignore_entry": ",".join(options["ignore"]),
-                      "include_entry": ",".join(options["include"]),
-                      "rate_entry": options["rate_limit"] / (1024 * 1024) if options.get("rate_limit") else ""}
-            for name, value in values.items():
-                self._replace_entry(getattr(self, name), str(value))
+            destination = recovery_output_directory(document)
+            settings = recovery_settings(document)
+            settings["destination"] = destination
+            settings["rate"] = settings["rate"] or ""
+            entries = {"url_entry": "url", "cookies_entry": "cookies", "output_entry": "destination",
+                       "workers_entry": "workers", "connections_entry": "connections",
+                       "retries_entry": "retries", "pages_entry": "max_pages", "delay_entry": "delay",
+                       "ignore_entry": "exclude", "include_entry": "include", "rate_entry": "rate"}
+            for name, key in entries.items():
+                self._replace_entry(getattr(self, name), str(settings[key]))
             for name in ("all_pages", "dry_run", "separate_posts", "flat"):
-                getattr(self, name).set(options.get(name, False))
+                getattr(self, name).set(settings[name])
             RecoveryStore.restore_prepared(document)
             self._resume_document = document
             preview = document.get("phase") == "selection" or (not document.get("prepared") and document.get("preview"))

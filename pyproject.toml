@@ -39,4 +39,4 @@ packages = [
 
 [tool.setuptools.package-data]
 src = ["py.typed"]
-desktop_ui = ["*.html", "*.js", "*.ico", "*.png"]
+desktop_ui = ["*.html", "*.js", "*.css", "*.ico", "*.png"]

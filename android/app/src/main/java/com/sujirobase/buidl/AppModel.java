@@ -37,6 +37,7 @@ public class AppModel {
     public final LruCache<String, Bitmap> thumbnails = new LruCache<String, Bitmap>(8 * 1024 * 1024) {
         @Override protected int sizeOf(String key, Bitmap value) { return value.getAllocationByteCount(); }
     };
+    public final LruCache<String, Long> durations = new LruCache<>(128);
     public final Object videoLock=new Object();
     private Runnable selectionSave;
     public void persistSelection(){
@@ -45,7 +46,7 @@ public class AppModel {
         selectionSave=() -> io.execute(() -> {try{if(engine!=null)engine.callAttr("select",queue,ids.toString());}catch(Exception e){error(e);}});
         main.postDelayed(selectionSave,250);
     }
-    private int loadedQueue = -1;
+    private int loadedQueue = -1, loadedRevision = -1;
 
     public AppModel(Context context) {
         File external = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
@@ -68,9 +69,11 @@ public class AppModel {
             JSONObject next = new JSONObject(engine.callAttr("snapshot").toString());
             if (errorId != 0) { next.put("ui_error", errorId); next.put("error_message", lastError); }
             int queue = next.optInt("queue_id");
-            if (queue != loadedQueue) {
+            int revision=next.optInt("catalog_revision");
+            if (queue != loadedQueue || revision != loadedRevision) {
                 items = new JSONArray(engine.callAttr("items").toString());
                 loadedQueue = queue;
+                loadedRevision = revision;
             }
             snapshot = next;
         } catch (Exception e) { error(e); }
@@ -79,6 +82,7 @@ public class AppModel {
     public void error(Exception error) {
         try {
             lastError = error.getMessage() == null ? "Não foi possível concluir a operação." : error.getMessage();
+            lastError = lastError.replaceFirst("^(?:[a-zA-Z.]+(?:Error|Exception)):\\s*", "");
             errorId = System.currentTimeMillis();
             JSONObject next = new JSONObject(snapshot.toString());
             next.put("error_message", lastError);

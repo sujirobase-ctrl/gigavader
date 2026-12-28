@@ -24,12 +24,19 @@ public class RecoveryTest {
     private File partial(File folder){File[] files=folder.listFiles();if(files!=null)for(File f:files){if(f.isDirectory()){File found=partial(f);if(found!=null)return found;}else if(f.getName().endsWith(".part")&&f.length()>65536)return f;}return null;}
     @Test public void prepareInterruptedDownload()throws Exception{
         BuidlApplication app=ApplicationProvider.getApplicationContext();assertTrue(app.getPackageName().endsWith(".qa"));AppModel m=app.model;until(() -> m.engine!=null);
-        InstrumentationRegistry.getInstrumentation().getUiAutomation().grantRuntimePermission(app.getPackageName(),android.Manifest.permission.POST_NOTIFICATIONS);
+        if (android.os.Build.VERSION.SDK_INT >= 33) InstrumentationRegistry.getInstrumentation().getUiAutomation().grantRuntimePermission(app.getPackageName(),android.Manifest.permission.POST_NOTIFICATIONS);
         try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
             m.engine.callAttr("scan","{\"url\":\"http://127.0.0.1:8876/threads/resume\",\"connections\":1,\"workers\":1}",true,false);
             until(() -> m.snapshot.optString("state").equals("ready")&&!m.snapshot.optBoolean("busy"));
             app.startForegroundService(new Intent(app,DownloadService.class).setAction("download").putExtra("queue",m.snapshot.optInt("queue_id")).putExtra("indices","[0]"));
             until(() -> partial(m.downloads)!=null);
+            until(() -> m.snapshot.optLong("transferred")>0);
+            scenario.onActivity(a -> {
+                View root=a.getWindow().getDecorView();
+                find(root,"inicio").performClick();
+                assertTrue(find(root,"em_andamento").isShown());
+                assertTrue(find(root,"pausa_rapida").isEnabled());
+            });
             assertTrue(m.snapshot.optBoolean("busy"));
             System.out.println("BUIDL CRASH QA: partial persisted; terminate process now");
         }
@@ -42,7 +49,7 @@ public class RecoveryTest {
         assertTrue(found>=0);final int selected=found;
         try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
             Thread.sleep(1000);
-            scenario.onActivity(a -> {try{Field f=MainActivity.class.getDeclaredField("activeRecoveryDialog");f.setAccessible(true);AlertDialog d=(AlertDialog)f.get(a);assertNotNull("Startup recovery prompt",d);d.getListView().performItemClick(d.getListView().getChildAt(selected),selected,selected);}catch(Exception e){throw new RuntimeException(e);}});
+            scenario.onActivity(a -> {try{Field f=MainActivity.class.getDeclaredField("activeRecoveryDialog");f.setAccessible(true);assertNull("Startup must remain unobstructed",f.get(a));View resume=find(a.getWindow().getDecorView(),"retomar_tarefas");assertNotNull(resume);assertTrue(resume.isShown());resume.performClick();AlertDialog d=(AlertDialog)f.get(a);assertNotNull("Explicit recovery prompt",d);d.getListView().performItemClick(d.getListView().getChildAt(selected),selected,selected);}catch(Exception e){throw new RuntimeException(e);}});
             until(() -> m.snapshot.optString("state").equals("ready")&&m.items.length()==1);
             Thread.sleep(700);assertTrue(m.selected.contains(0));
             scenario.onActivity(a -> {View download=find(a.getWindow().getDecorView(),"baixar_selecionados");assertNotNull(download);assertTrue(download.isEnabled());download.performClick();});

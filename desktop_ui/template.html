@@ -55,42 +55,148 @@ details>summary{cursor:pointer;color:var(--al);list-style:none;font-size:13px;fo
 .timing-scroll{overflow:auto;max-height:420px}.timing-table{width:100%;border-collapse:collapse;font-size:12px}.timing-table td,.timing-table th{border-bottom:1px solid var(--bd);padding:8px;text-align:left;white-space:nowrap}.timing-table td:first-child{min-width:180px;white-space:normal;overflow-wrap:anywhere}.timing-table th{background:var(--sf);position:sticky;top:0}
 @media(max-width:820px){.app{display:block}.sb{position:static;height:auto;flex-direction:row;overflow-x:auto;padding:10px;border:0;border-bottom:1px solid var(--bd)}.lg,.sbf{display:none}.nv{width:auto;white-space:nowrap}.mn{padding:22px 16px}.g2,.g3,.sws{grid-template-columns:1fr}.acts{flex-direction:column}.it{grid-template-columns:36px 1fr 110px}.it .pr{display:none}.sts{grid-template-columns:repeat(2,1fr)}}
 button,input,select{min-width:0}.fr input{min-width:0}.gal>div{min-width:0}.th{min-width:0;overflow:hidden}.th img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;object-position:center;border-radius:0}.th .ck,.th .ex,.th b{z-index:1}.th:focus-visible{outline:3px solid var(--ac)}.it>div{min-width:0}.nm{overflow:hidden}.busy{color:var(--al)}
+
+/* Desktop Dark Purple */
+:root,:root[data-theme="dark"]{--bg:#16151f;--sf:#24232f;--s2:#383646;--tx:#f7f5ff;--mu:#bcb6cb;--bd:#3d394b;--ac:#d3adff;--al:#d3adff;--hi:#42354f;--on:#20142b;--ok:#86dfbd;--er:#ffadbb;color-scheme:dark}
+:root[data-theme="light"]{--bg:#f5f4fa;--sf:#fff;--s2:#eeebf5;--tx:#222138;--mu:#615e77;--bd:#d3ccdf;--ac:#6342d6;--al:#6342d6;--hi:#e8dfff;--on:#fff;--ok:#17674f;--er:#a12342;color-scheme:light}
+[hidden]{display:none!important}
+body{font:15px/1.5 "Segoe UI Variable","Segoe UI",system-ui,sans-serif;overflow:hidden}
+button,input,select{font:inherit}button{border-radius:11px;min-height:40px;font-weight:600;background:var(--sf);padding:9px 15px}
+button.p,.seg button.on{color:var(--on);background:var(--ac);border-color:var(--ac)}
+button:disabled{opacity:.45}.app{display:grid;grid-template-columns:clamp(220px,17.4vw,270px) minmax(0,1fr);height:100vh;min-height:0}
+.sb{position:relative;top:auto;height:100%;overflow:auto;border-right:0;padding:30px 14px 20px;background:#201e2a;gap:7px}
+[data-theme=light] .sb{background:var(--sf)}.lg{display:flex;align-items:center;gap:12px;padding:0 10px 30px}
+.brand-mark,.lg .brand-mark{display:grid;place-items:center;background:var(--ac);color:var(--on);width:48px;height:48px;border-radius:12px;flex:none}
+.brand-mark svg{width:32px;height:32px;stroke-width:2.2}.lg b{font-size:29px;letter-spacing:-.045em;font-weight:800}
+.nv{height:52px;padding:12px 15px;font-size:17px;font-weight:500;color:var(--tx);gap:15px;border-radius:12px}
+.nv svg{width:25px;height:25px}.nv.on{color:var(--al);background:var(--hi)}.nv.on .n,.n{background:var(--ac);color:var(--on);border-radius:7px;font-size:12px}
+.sbf{display:flex;flex-direction:column;margin-top:auto;padding:26px 0 0;gap:14px}.sbf>span{padding-left:15px}
+.mn{padding:30px 34px 18px;max-width:none;height:100vh;margin:0;overflow:hidden;min-width:0}
+.mn>section{height:100%;min-height:0}#t-novo{display:flex;flex-direction:column}#v-home{height:100%;overflow:auto;padding-bottom:14px;scrollbar-gutter:stable}
+h1{font-size:36px;line-height:1.2;letter-spacing:-.035em;font-weight:750;margin:0 0 20px}h2{font-size:25px;letter-spacing:-.025em;font-weight:700;margin:0}
+.card{border-radius:14px;border:1px solid var(--bd);padding:20px}
+.home-actions{display:flex;align-items:center;gap:12px}
+.link-field{position:relative;display:flex;align-items:center;flex:1;min-width:140px;background:var(--s2);border:1px solid #625b72;border-radius:12px;height:52px}
+.link-field>svg{width:24px;height:24px;margin-left:16px;color:var(--mu)}
+#url{border:0;background:none;padding:12px;min-width:0;font-size:17px;outline-offset:-3px}
+.icon-button{width:44px;height:44px;flex:none;display:inline-grid;place-items:center;padding:0;border:0;background:transparent;color:var(--tx)}
+.icon-button svg{width:23px;height:23px}#paste-link{margin-right:4px}
+.home-actions>button{height:52px;min-width:160px;font-size:17px;border-radius:12px}
+.outline{background:transparent;border:2px solid var(--ac);color:var(--al)}.outline:hover:not(:disabled){background:var(--hi)}
+.advanced-toggle{width:100%;margin-top:20px;display:flex;align-items:center;text-align:left;gap:12px;background:var(--sf);height:54px;font-size:16px;font-weight:500}
+.advanced-toggle>svg:last-child{margin-left:auto}.advanced-toggle[aria-expanded=true]>svg:last-child{transform:rotate(180deg)}
+#pa{background:var(--sf);border:1px solid var(--bd);border-radius:14px;padding:22px;margin-top:10px}.sws{margin:8px 0 22px}.sws label{font-size:14px}
+.section-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:28px 0 16px}
+.text-button{background:none;border:0;padding:0 4px;color:var(--al);min-height:32px}
+.transfer-panel{border:1px solid var(--bd);border-radius:14px;background:var(--sf);padding:14px;display:flex;align-items:center;gap:22px}
+.transfer-cover{width:185px;height:112px;flex:none;border-radius:10px;object-fit:cover;background:var(--s2)}
+.transfer-symbol{display:grid;place-items:center;width:185px;height:112px;background:var(--s2);color:var(--al);border-radius:10px;flex:none}.transfer-symbol svg{width:36px;height:36px}
+.transfer-info{min-width:0;flex:1}.transfer-info h3{font-size:21px;margin:0 0 1px;font-weight:700;letter-spacing:-.02em}.transfer-info>p{margin:0 0 15px;color:var(--mu)}
+.transfer-bottom{display:flex;align-items:center;gap:20px}.transfer-bottom .pb{flex:1;height:9px}.transfer-bottom output{white-space:nowrap;font-variant-numeric:tabular-nums}
+.round-action{width:38px;height:38px;min-height:38px;border:0;padding:8px;border-radius:50%;color:var(--on);background:var(--ac);flex:none}
+.round-action svg{width:22px;height:22px}
+.recent-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.recent-card{padding:0;text-align:left;border-radius:13px;overflow:hidden;background:var(--sf);border:1px solid var(--bd);cursor:pointer;min-width:0}
+.recent-cover{height:154px;width:100%;object-fit:cover;display:block}
+.recent-placeholder{height:154px;display:grid;place-items:center;background:var(--s2);color:var(--mu)}.recent-placeholder svg{width:42px;height:42px}
+.recent-card strong{display:block;padding:12px 15px;font-size:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.recent-empty{grid-column:1/-1;padding:32px;background:var(--sf);border-radius:14px;display:flex;align-items:center;gap:15px;color:var(--mu);border:1px solid var(--bd)}
+.recent-empty svg{width:28px;height:28px;color:var(--al)}
+#v-pick{display:flex;flex-direction:column;height:100%;min-height:0}
+.gallery-top{display:flex;align-items:flex-start;justify-content:space-between;gap:20px}
+.gallery-top h1{margin:0 0 5px;overflow-wrap:anywhere}.gallery-top p{font-size:17px;color:var(--mu);margin:0}
+.search-field{position:relative;width:320px;max-width:40%;flex:none}
+.search-field>svg{position:absolute;top:13px;left:14px;color:var(--mu);width:23px;height:23px}
+#sq{height:49px;background:var(--s2);border:0;border-radius:12px;padding-left:48px;font-size:16px}
+.tb{display:flex;justify-content:space-between;gap:12px;margin:20px 0 18px;flex:none;flex-wrap:wrap}
+.seg{padding:0;background:none;gap:8px;display:flex;flex-wrap:wrap}.seg button{background:var(--s2);color:var(--tx);border-radius:11px;font-size:16px;min-height:43px;padding:8px 24px}
+#ft button[data-t=audio],#ft button[data-t=arq]{display:none}.view-controls{display:flex;gap:8px;align-items:center}
+.view-controls .icon-button{background:var(--s2);border:1px solid var(--bd);border-radius:11px}.view-controls .on{background:var(--ac);color:var(--on)}
+#filter-toggle{background:var(--sf);font-size:15px;display:flex;gap:10px;align-items:center;padding:8px 14px;margin-right:6px}
+.filter-panel{background:var(--sf);border:1px solid var(--bd);border-radius:12px;padding:14px;margin:0 0 14px}
+.filter-actions{display:flex;align-items:center;flex-wrap:wrap;gap:10px}.filter-panel select{width:220px}.filter-panel details{margin-top:8px}#res details>summary{margin:8px 0;color:var(--al)}
+.gallery-scroll{overflow:auto;flex:1;min-height:0;padding:2px 4px 12px;scrollbar-gutter:stable}
+.gal{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}
+.media-card{min-width:0}.th{aspect-ratio:1.19;margin:0;border-radius:11px;overflow:hidden;background:var(--sf);border:2px solid transparent}
+.th.s{border-color:var(--ac);outline:0}.th img{width:100%;height:100%;object-fit:cover;border-radius:8px}
+.th .ck{position:absolute;left:auto;right:8px;top:8px;width:28px;height:28px;min-height:0;padding:3px;background:#0007;border:2px solid #fff;z-index:3;color:white;border-radius:50%}
+.th.s .ck{color:var(--on);background:var(--ac);border-color:var(--ac)}.th.s .ck svg{opacity:1;width:18px;height:18px;stroke-width:2.5}
+.th .placeholder{position:absolute;color:var(--mu);max-width:85%;font-size:12px;text-align:center;pointer-events:none}.th .placeholder svg{display:block;width:32px;height:32px;margin:auto}
+.preview-hit{position:absolute;inset:0;width:100%;height:100%;padding:0;border:0;border-radius:0;z-index:2;background:transparent!important}
+.th b{left:8px;right:auto;bottom:8px;border-radius:7px;font-size:12px;padding:3px 6px;display:flex;align-items:center;gap:5px;z-index:2;pointer-events:none;background:#000a}
+.th b svg{width:15px;height:15px;fill:white;stroke-width:0}.tile-meta{display:none}
+.gal.list{display:flex;flex-direction:column;gap:10px}.gal.list .media-card{display:flex;gap:18px;align-items:center;background:var(--sf);padding:8px;border-radius:12px;border:1px solid var(--bd)}
+.gal.list .th{width:150px;height:100px;flex:none}.gal.list .tile-meta{display:block;min-width:0}.gal.list .nm{font-size:17px}
+.foot{position:static;flex:none;margin:14px 0 0;padding:12px 14px;border-radius:14px;background:var(--sf);display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:18px;box-shadow:none;min-height:68px}
+.selection-summary{display:flex;gap:17px;align-items:center;flex-wrap:wrap}.selection-summary strong{font-size:16px}.selection-summary .text-button{font-size:13px;text-decoration:underline;border-left:1px solid var(--bd);border-radius:0;padding-left:17px}
+.pgn{display:flex;gap:12px;align-items:center;justify-content:center;margin:0}.pgn button{height:36px;width:36px;min-height:36px;padding:6px;background:var(--s2);color:var(--tx)}#pgi{white-space:nowrap;color:var(--tx)}
+#enq{font-size:17px;padding:10px 22px;display:flex;align-items:center;justify-content:center;gap:12px;min-height:46px}#enq svg{width:23px;height:23px}
+.gallery-empty{height:100%;display:grid;place-content:center;text-align:center;color:var(--mu);gap:15px}.gallery-empty>svg{width:52px;height:52px;margin:auto;color:var(--al)}.gallery-empty h2{color:var(--tx)}
+.scroll-screen{overflow:auto;padding-right:5px;scrollbar-gutter:stable}.scroll-screen>p{margin:0 0 24px}
+.settings-grid{display:grid;gap:20px}.settings-grid h2{font-size:20px}.settings-grid .card{margin:0}.settings-grid label.sw{margin:10px 0}
+.settings-grid input[type=text]{background:var(--s2)}.settings-grid .g2{grid-template-columns:repeat(2,minmax(0,1fr))}
+#t-diag>p{font-size:14px}.sts{grid-template-columns:repeat(4,minmax(0,1fr))}.it{grid-template-columns:36px minmax(0,1fr) 140px 130px}
+#t-down h1{margin:0 0 6px}#t-down .ctl{margin:20px 0}.md{z-index:20;backdrop-filter:blur(5px);background:#0a0818b8}.md>div{border-radius:16px}#toast{z-index:30;border-radius:10px;max-width:85vw;text-align:center}
+::-webkit-scrollbar{width:9px;height:9px}::-webkit-scrollbar-thumb{background:#686075;border-radius:12px;border:2px solid var(--bg)}::-webkit-scrollbar-track{background:transparent}
+@media(min-width:1700px){.mn{padding:34px 40px 22px}.recent-cover,.recent-placeholder{height:200px}}
+@media(max-width:1250px){.gal{grid-template-columns:repeat(4,minmax(0,1fr))}.mn{padding:24px}.home-actions>button{min-width:135px}.recent-cover,.recent-placeholder{height:128px}.transfer-cover,.transfer-symbol{width:140px;height:96px}.transfer-panel{gap:16px}.foot{gap:10px}#enq{font-size:15px;padding:10px 14px}}
+@media(max-width:1000px){.app{grid-template-columns:76px minmax(0,1fr)}.sb{padding:20px 8px 14px}.lg{padding:0 6px 25px;display:flex}.lg b,.nv>span:not(.n),.sbf>span{display:none}.lg .brand-mark{width:44px;height:44px}.nv{width:100%;justify-content:center;padding:10px;height:49px;position:relative}.nv .n{position:absolute;right:2px;top:0;font-size:10px}.sbf{display:flex;padding-top:15px}.mn{padding:22px}.gal{grid-template-columns:repeat(3,minmax(0,1fr))}h1{font-size:31px}.home-actions{flex-wrap:wrap}.link-field{flex-basis:100%}.home-actions>button{flex:1}.transfer-panel{gap:12px}.transfer-cover,.transfer-symbol{width:115px;height:90px}.transfer-bottom{gap:10px}.transfer-info h3{font-size:18px}.recent-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.gallery-top{gap:12px}.search-field{width:240px;max-width:42%}.seg button{padding:8px 17px}.foot{grid-template-columns:1fr auto}.pgn{grid-column:1/-1;grid-row:2}.settings-grid .g2{grid-template-columns:1fr}.it{grid-template-columns:36px minmax(0,1fr) 100px}.it .pr{display:none}}
+@media(max-width:650px){.mn{padding:14px}.gallery-top{flex-wrap:wrap}.search-field{width:100%;max-width:100%}.gal{grid-template-columns:repeat(2,minmax(0,1fr))}.seg button{padding:7px 14px;font-size:14px}h1{font-size:27px}.transfer-cover,.transfer-symbol{display:none}.transfer-bottom{flex-wrap:wrap}.transfer-bottom .pb{flex-basis:100%}.foot{display:flex;gap:8px;flex-wrap:wrap}.pgn{margin:auto}.selection-summary{gap:8px}.selection-summary strong{font-size:14px}.selection-summary .text-button{padding-left:8px}#enq{flex:1;white-space:normal}.g3,.g2,.sws{grid-template-columns:1fr}.recent-grid{grid-template-columns:1fr 1fr}.sts{grid-template-columns:1fr 1fr}.lg{padding-left:1px}.sb{padding-left:7px;padding-right:7px}}
+.pb.indet i{width:35%;transition:none;animation:pb-indet 1.15s ease-in-out infinite}@keyframes pb-indet{0%{transform:translateX(-110%)}100%{transform:translateX(320%)}}
+@media(max-height:700px){.mn{padding-top:20px;padding-bottom:12px}.gallery-top h1{font-size:28px}.tb{margin:12px 0}.foot{margin-top:8px;padding:8px 12px;min-height:55px}.foot button{min-height:36px}#enq{font-size:15px;min-height:40px}.pgn{gap:8px}.lg{padding-bottom:18px}.sb{padding-top:22px}.advanced-toggle{margin-top:14px}.section-heading{margin-top:23px}}
+
+.sb{flex-direction:column}.th .preview-hit:focus-visible{outline:3px solid var(--ac);outline-offset:-5px}.th .ck:focus-visible{outline:3px solid white;outline-offset:2px}
+
+@media(max-height:450px) and (max-width:650px){
+ .app{grid-template-columns:56px minmax(0,1fr)}.sb{padding:10px 5px}.lg .brand-mark{width:36px;height:36px}.lg{padding:0 5px 12px}.lg b{display:none}.nv{height:38px;padding:6px}.nv svg{width:21px;height:21px}.mn{padding:10px}.gallery-top{flex-wrap:nowrap;gap:8px}.gallery-top>div:first-child{min-width:0;flex:1}.gallery-top h1{font-size:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:2px}.gallery-top p{font-size:12px}.search-field{width:128px;max-width:45%}#sq{height:34px;font-size:12px;padding-left:29px}.search-field>svg{width:16px;height:16px;left:8px;top:9px}.tb{margin:8px 0;gap:6px;flex-wrap:nowrap}.seg{gap:4px}.seg button{font-size:12px;min-height:32px;padding:5px 8px}.view-controls{gap:4px}.view-controls .icon-button{width:30px;height:32px;min-height:32px}.view-controls svg{width:18px;height:18px}#filter-toggle{font-size:0;gap:0;width:30px;min-height:32px;padding:6px;margin:0}#filter-toggle svg{width:18px;height:18px}.foot{padding:6px;gap:4px;margin-top:6px;display:grid;grid-template-columns:minmax(0,1fr) auto}.selection-summary{gap:0}.selection-summary strong{font-size:12px}.selection-summary .text-button{font-size:11px;border:0;padding:0;min-height:24px}#enq{font-size:12px;min-height:34px;padding:6px 8px;gap:5px;white-space:nowrap}#enq svg{width:17px;height:17px}.pgn{grid-column:1/-1;grid-row:2;gap:8px;font-size:12px}.pgn button{width:26px;height:26px;min-height:26px;padding:3px}.gallery-scroll{padding-bottom:4px}
+}
+
+.sb{overflow-x:hidden}.sb::-webkit-scrollbar{width:4px;height:0}
+@media(max-height:450px) and (max-width:650px){.lg{padding:0 3px 8px}.lg .brand-mark{width:32px;height:32px}.brand-mark svg{width:25px;height:25px}.selection-summary{gap:4px}.sb{padding-top:8px}.sbf{padding-top:8px;gap:8px}}
+
+.scan-estimate{white-space:pre-line;overflow-wrap:anywhere;color:var(--mu);font-size:14px;line-height:1.55;margin:12px 0 0!important}.transfer-info>.scan-estimate{font-size:13px}#scan-estimate{margin-bottom:12px!important}.transfer-info h3{overflow-wrap:anywhere}
+
+.history-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:18px}.history-heading h1{margin:0}
+
+.catalog-progress{display:flex;justify-content:space-between;align-items:center;gap:12px;flex:none;padding:10px 14px;background:var(--sf);border:1px solid var(--bd);border-radius:12px;margin-bottom:12px}.catalog-progress>div{min-width:0}.catalog-progress strong{font-size:14px}.catalog-progress p{white-space:pre-line;margin:4px 0 0;font-size:12px;color:var(--mu);line-height:1.4}.catalog-progress button{flex:none}@media(max-height:450px){.catalog-progress{padding:6px;max-height:94px;overflow:auto;margin-bottom:6px}.catalog-progress strong,.catalog-progress button{font-size:11px}.catalog-progress p{font-size:10px}.catalog-progress button{min-height:30px;padding:5px}}
 </style></head><body><div class="app">
-<aside class="sb"><div class="lg"><b>BUIDL</b><span>Media downloader</span></div><div id="nav"></div>
-<div class="sbf"><label class="sw"><input type="checkbox" id="th"><i></i>Modo claro</label><span class="mu sm">v2.0.0 · Nova interface</span></div></aside>
+<aside class="sb" aria-label="Navegação principal"><div class="lg"><span class="brand-mark" data-icon="download"></span><b>BUIDL</b></div><nav id="nav"></nav>
+<div class="sbf"><button class="nv" data-tab="settings" id="settings-nav" aria-label="Configurações"><i data-icon="settings"></i><span>Configurações</span></button><span class="mu sm">Versão 2.0.0</span></div></aside>
 <main class="mn">
 <section id="t-novo">
-<div id="v-home"><h1>Baixar uma thread</h1><p class="mu" style="margin:0 0 26px">Cole a URL, ajuste as opções e deixe o BUIDL cuidar do restante.</p>
-<div class="card"><div class="seg c" id="adv"><button class="on" data-a="0">Principal</button><button data-a="1">Avançado</button></div>
-<div id="pp"><label class="f t" for="url">URL da thread</label><input type="text" id="url" placeholder="https://forum.../threads/...">
-<div class="g2"><div><label class="f" for="ckn">Cookies (opcional)</label><div class="fr"><input type="text" id="ckn" readonly placeholder="Nenhum arquivo"><button id="ckb">Procurar</button></div><input type="file" id="ck" accept=".txt,.json,.cookies" hidden><div class="ctl" style="margin-top:8px"><button id="ck-login">Entrar no SimpCity</button><button id="ck-verify" disabled>Verificar sessão</button></div><div id="ckst" class="sm" role="status" style="margin-top:6px"></div><div id="wr"></div></div>
-<div><label class="f" for="dst">Pasta de destino</label><div class="fr"><input type="text" id="dst" value="C:\Users\voce\Downloads\BUIDL"><button id="dsb">Procurar</button></div></div></div>
-<div class="sws"><label class="sw"><input type="checkbox" id="sa" checked><i></i>Todas as páginas</label><label class="sw"><input type="checkbox" id="sp"><i></i>Separar posts</label><label class="sw"><input type="checkbox" id="pu"><i></i>Pasta única</label><label class="sw"><input type="checkbox" id="so"><i></i>Somente simular</label></div></div>
-<div id="pa" hidden><div class="g3"><div><label class="f t" for="c1">Downloads simultâneos</label><input type="number" id="c1" min="1" max="8" value="3"></div><div><label class="f t" for="c2">Conexões por arquivo</label><input type="number" id="c2" min="1" max="8" value="2"></div><div><label class="f t" for="c4">Tentativas</label><input type="number" id="c4" min="1" max="10" value="3"></div>
-<div><label class="f" for="pl">Limite de páginas</label><input type="number" id="pl" min="1" max="10000" value="3" disabled></div><div><label class="f" for="c3">Intervalo entre requisições (s)</label><input type="number" id="c3" min="0" max="10" step=".5" value="1"></div><div><label class="f" for="c5">Limite de velocidade (MB/s)</label><input type="number" id="c5" min="0" max="100" value="0" placeholder="0 = livre"></div></div>
-<div class="g2"><div><label class="f" for="inc">Incluir (termos separados por vírgula)</label><input type="text" id="inc" placeholder="jpg, mp4, clip"></div><div><label class="f" for="exc">Excluir</label><input type="text" id="exc" placeholder="thumb, avatar"></div></div>
-<div class="sws"><label class="sw"><input type="checkbox" id="rs" checked><i></i>Retomada automática</label><label class="sw"><input type="checkbox" id="vf" checked disabled><i></i>Reaproveitar concluídos (sempre ativo)</label></div></div>
-<div class="acts"><button id="vz">Visualizar e escolher</button><button class="p" id="an">Baixar tudo</button></div>
-<div style="text-align:center"><button class="g" id="bk" hidden style="margin-top:8px">Voltar para a galeria</button></div></div></div>
-
-<div id="v-pick" hidden><div class="ph"><button class="g" id="back" style="padding-left:0">← Voltar sem baixar</button><span class="gr"></span><button id="up">Atualizar thread</button></div><h1 id="pt1"></h1><p class="mu" id="pt2" style="margin:0"></p>
-<div id="res"></div>
-<div class="tb"><input type="search" id="sq" placeholder="Buscar nome, post ou host" aria-label="Buscar"><div class="seg" id="ft"><button data-t="*" class="on">Todos</button><button data-t="img">Imagens</button><button data-t="vid">Vídeos</button><button data-t="audio">Áudios</button><button data-t="arq">Arquivos</button></div><select id="fh" aria-label="Host"><option value="*">Todos os hosts</option></select></div>
-<div class="gal" id="gal"></div>
-<div class="pgn"><button class="g" id="pv1">← Anterior</button><span class="mu sm" id="pgi"></span><button class="g" id="pv2">Próxima →</button></div>
-<div class="foot"><span class="gr" id="cnt"></span><button class="g" id="sv">Marcar resultados</button><button class="g" id="dv">Desmarcar</button><button id="enqa">Baixar todos</button><button class="p" id="enq">Baixar selecionados</button></div></div></section>
-
-<section id="t-down" hidden><div class="emp" id="dne"><h1>Nada em andamento</h1>Analise uma thread e escolha o que baixar.</div>
-<div id="dn" hidden><h1 id="d1"></h1><p class="mu" id="d2" style="margin:0"></p><div class="pb l"><i id="bp" style="width:0"></i></div>
-<div class="ctl"><button class="p" id="bm">Iniciar</button><button id="b4">Cancelar</button><button id="b5" hidden>Tentar falhas de novo</button><button id="bf" hidden class="er">Ver falhas</button><button class="g" id="bd">Detalhes</button><button class="g" id="bo">Abrir pasta</button></div>
-<div class="sts" id="bs" hidden></div><p class="mu sm" id="sv2" style="margin:14px 0 10px"></p><div id="qb"></div>
-<details id="act"><summary>Registro de atividades</summary><button type="button" data-copy-log="lg2">Copiar atividades</button><textarea id="lg2" class="log-text" aria-label="Registro de atividades" readonly spellcheck="false"></textarea></details></div></section>
-
-<section id="t-hist" hidden><h1>Histórico</h1><p class="mu" style="margin:0 0 22px">Threads anteriores.</p><div class="card" id="hb"></div></section>
-<section id="t-diag" hidden><h1>Diagnóstico</h1><p class="mu" style="margin:0 0 22px">BUIDL 2.0.0 · Interface 1.4.5 promovida</p><div class="card"><div class="ctl"><button id="ol">Abrir log</button><button id="cl" data-copy-log="lg" hidden>Copiar log</button><button id="xr">Exportar relatório</button><button id="cp" data-copy-log="rp" hidden>Copiar relatório</button></div><p class="mu sm">O log pode conter links e caminhos locais. O relatório remove links, cookies, pastas e tokens.</p><textarea id="lg" class="log-text" aria-label="Log do diagnóstico" readonly spellcheck="false" hidden></textarea><textarea id="rp" class="log-text" aria-label="Relatório sanitizado" readonly spellcheck="false" hidden></textarea></div>
-<div class="card"><h2>Tempos por arquivo</h2><div class="ctl"><button id="timing-refresh">Ver tempos</button><button id="timing-export">Exportar tempos (CSV)</button></div><p id="timing-summary" class="mu sm">Consulte o início, o fim da tentativa, o tempo de download e a vazão medida. O CSV inclui os nomes dos arquivos.</p><div id="timing-list" class="timing-scroll"></div></div></section>
+<div id="v-home"><h1>Novo download</h1>
+<div class="home-actions"><div class="link-field"><i data-icon="link"></i><input type="text" id="url" placeholder="Cole o link do tópico" aria-label="Link do tópico"><button id="paste-link" class="icon-button" aria-label="Colar link" title="Colar link"><i data-icon="clipboard"></i></button></div>
+<button class="p" id="vz">Analisar link</button><button class="outline" id="an">Baixar tudo</button></div>
+<button class="advanced-toggle" id="adv" aria-expanded="false" aria-controls="pa"><i data-icon="sliders"></i>Opções avançadas<i data-icon="chevron-down"></i></button>
+<div id="pa" hidden><div class="sws"><label class="sw"><input checked="" id="sa" type="checkbox"/><i></i>Todas as páginas</label><label class="sw"><input id="sp" type="checkbox"/><i></i>Separar posts</label><label class="sw"><input id="pu" type="checkbox"/><i></i>Pasta única</label><label class="sw"><input id="so" type="checkbox"/><i></i>Somente simular</label></div><div class="g3"><div><label class="f t" for="c1">Downloads simultâneos</label><input id="c1" max="16" min="1" type="number" value="3"/></div><div><label class="f t" for="c2">Conexões por arquivo</label><input id="c2" max="8" min="1" type="number" value="2"/></div><div><label class="f t" for="c4">Tentativas</label><input id="c4" max="10" min="0" type="number" value="3"/></div>
+<div><label class="f" for="pl">Limite de páginas</label><input disabled="" id="pl" max="10000" min="1" type="number" value="3"/></div><div><label class="f" for="c3">Intervalo entre requisições (s)</label><input id="c3" max="10" min="0" step=".5" type="number" value="1"/></div><div><label class="f" for="c5">Limite de velocidade (MB/s)</label><input id="c5" max="100" min="0" placeholder="0 = livre" type="number" value="0"/></div></div>
+<div class="g2"><div><label class="f" for="inc">Incluir (termos separados por vírgula)</label><input id="inc" placeholder="jpg, mp4, clip" type="text"/></div><div><label class="f" for="exc">Excluir</label><input id="exc" placeholder="thumb, avatar" type="text"/></div></div>
+<div class="sws"><label class="sw"><input checked="" id="rs" type="checkbox"/><i></i>Retomada automática</label><label class="sw"><input checked="" disabled="" id="vf" type="checkbox"/><i></i>Reaproveitar concluídos (sempre ativo)</label></div></div><button class="text-button" id="bk" hidden>Voltar para a galeria</button>
+<section id="home-active" hidden><div class="section-heading"><h2 id="active-heading">Em andamento</h2></div><div class="transfer-panel">
+<div id="active-symbol" class="transfer-symbol" data-icon="download"></div><img id="active-cover" class="transfer-cover" alt="" hidden>
+<div class="transfer-info"><h3 id="active-name"></h3><p id="active-subtitle"></p><div class="transfer-bottom"><div class="pb"><i id="active-bar"></i></div><output id="active-pct"></output><output id="active-speed"></output></div><p class="scan-estimate" id="active-estimate" hidden></p></div>
+<button class="round-action" id="home-pause" aria-label="Pausar fila" title="Pausar fila"><i data-icon="pause"></i></button><button id="active-more" class="icon-button" aria-label="Abrir fila" title="Abrir fila"><i data-icon="more"></i></button></div></section>
+<div class="section-heading"><h2>Recentes</h2><button class="text-button" id="history-link">Ver histórico</button></div><div id="recent-grid" class="recent-grid"></div>
+</div>
+<div id="v-pick" hidden>
+<header class="gallery-top"><div><h1 id="pt1">Galeria</h1><p id="pt2"></p></div><div class="search-field"><i data-icon="search"></i><input type="search" id="sq" placeholder="Buscar na galeria" aria-label="Buscar na galeria"></div></header>
+<div class="tb"><div class="seg" id="ft"><button data-t="*" class="on">Todos</button><button data-t="img">Fotos</button><button data-t="vid">Vídeos</button><button data-t="audio">Áudios</button><button data-t="arq">Arquivos</button></div><div class="view-controls"><button id="filter-toggle" aria-expanded="false" aria-controls="filter-panel"><i data-icon="sliders"></i>Filtros</button><button id="view-grid" class="icon-button on" aria-label="Visualização em grade" title="Grade"><i data-icon="grid"></i></button><button id="view-list" class="icon-button" aria-label="Visualização em lista" title="Lista"><i data-icon="list"></i></button></div></div>
+<div class="catalog-progress" id="catalog-progress" role="status" hidden><div><strong id="catalog-progress-title"></strong><p id="catalog-progress-detail"></p></div><button id="catalog-stop">Parar análise</button></div><div class="gallery-scroll"><div id="filter-panel" class="filter-panel" hidden><div class="filter-actions"><select id="fh" aria-label="Servidor"><option value="*">Todos os servidores</option></select><select id="extra-type" aria-label="Tipo de arquivo"><option value="*">Todos os tipos</option><option value="img">Fotos</option><option value="vid">Vídeos</option><option value="audio">Áudios</option><option value="arq">Arquivos</option></select><button id="sv">Marcar resultados</button><button id="enqa">Baixar todos</button><button id="up">Atualizar tópico</button><button id="back">Voltar ao início</button></div><div id="res"></div></div>
+<div class="gallery-empty" id="gallery-empty"><i data-icon="photo"></i><h2>Sua próxima coleção começa aqui</h2><span>Analise um tópico para visualizar e escolher os arquivos.</span><button class="p" id="gallery-start">Analisar um link</button></div><div class="gal" id="gal"></div></div>
+<div class="foot" id="selection-footer"><div class="selection-summary"><strong id="cnt"></strong><button class="text-button" id="dv">Limpar seleção</button></div><div class="pgn"><button id="pv1" aria-label="Página anterior"><i data-icon="chevron-left"></i></button><span id="pgi"></span><button id="pv2" aria-label="Próxima página"><i data-icon="chevron-right"></i></button></div><button class="p" id="enq"><i data-icon="download"></i><span>Baixar arquivos</span></button></div>
+</div></section>
+<section class="scroll-screen" hidden="" id="t-down"><div class="ctl" style="margin-bottom:16px"><button id="coverage-open">Conferir páginas e arquivos</button></div><div class="emp" id="dne"><h1>Nada em andamento</h1>Analise uma thread e escolha o que baixar.</div>
+<div hidden="" id="dn"><h1 id="d1"></h1><p class="mu" id="d2" style="margin:0"></p><p class="scan-estimate" id="scan-estimate" hidden></p><div class="pb l"><i id="bp" style="width:0"></i></div>
+<div class="ctl"><button class="p" id="bm">Iniciar</button><button id="b4">Cancelar</button><button hidden="" id="b5">Tentar falhas de novo</button><button class="er" hidden="" id="bf">Ver falhas</button><button class="g" id="bd">Detalhes</button><button class="g" id="bo">Abrir pasta</button></div>
+<div class="sts" hidden="" id="bs"></div><p class="mu sm" id="sv2" style="margin:14px 0 10px"></p><div id="qb"></div>
+<details id="act"><summary>Registro de atividades</summary><button data-copy-log="lg2" type="button">Copiar atividades</button><textarea aria-label="Registro de atividades" class="log-text" id="lg2" readonly="" spellcheck="false"></textarea></details></div></section><section class="scroll-screen" hidden="" id="t-hist"><div class="history-heading"><h1>Histórico</h1><button id="clear-history">Limpar histórico</button></div><p class="mu" style="margin:0 0 22px">Seus downloads anteriores.</p><div class="card" id="hb"></div></section><section class="scroll-screen" hidden="" id="t-diag"><h1>Diagnóstico</h1><p class="mu" style="margin:0 0 22px">BUIDL 2.0.0 · Diagnóstico da sessão</p><div class="card"><div class="ctl"><button id="ol">Abrir log</button><button data-copy-log="lg" hidden="" id="cl">Copiar log</button><button id="xr">Exportar relatório</button><button data-copy-log="rp" hidden="" id="cp">Copiar relatório</button></div><p class="mu sm">O log pode conter links e caminhos locais. O relatório remove links, cookies, pastas e tokens.</p><textarea aria-label="Log do diagnóstico" class="log-text" hidden="" id="lg" readonly="" spellcheck="false"></textarea><textarea aria-label="Relatório sanitizado" class="log-text" hidden="" id="rp" readonly="" spellcheck="false"></textarea></div>
+<div class="card"><h2>Tempos por arquivo</h2><div class="ctl"><button id="timing-refresh">Ver tempos</button><button id="timing-export">Exportar tempos (CSV)</button></div><p class="mu sm" id="timing-summary">Consulte o início, o fim da tentativa, o tempo de download e a vazão medida. O CSV inclui os nomes dos arquivos.</p><div class="timing-scroll" id="timing-list"></div></div></section>
+<section id="t-settings" class="scroll-screen" hidden><h1>Configurações</h1><p class="mu">Personalize o BUIDL e escolha onde guardar seus arquivos.</p><div class="settings-grid">
+<div class="card"><h2>Aparência</h2><label class="sw"><input type="checkbox" id="th"><i></i>Modo claro</label></div>
+<div class="card" id="settings-access"><h2>Acesso e armazenamento</h2><div class="g2"><div><label class="f" for="ckn">Cookies (opcional)</label><div class="fr"><input id="ckn" placeholder="Nenhum arquivo" readonly="" type="text"/><button id="ckb">Procurar</button></div><input accept=".txt,.json,.cookies" hidden="" id="ck" type="file"/><div class="ctl" style="margin-top:8px"><button id="ck-login">Entrar no SimpCity</button><button disabled="" id="ck-verify">Verificar sessão</button></div><div class="sm" id="ckst" role="status" style="margin-top:6px"></div><div id="wr"></div></div>
+<div><label class="f" for="dst">Pasta de destino</label><div class="fr"><input id="dst" type="text" value="C:\Users\voce\Downloads\BUIDL"/><button id="dsb">Procurar</button></div></div></div></div>
+<div class="card"><h2>Atividade e diagnóstico</h2><p class="mu">Consulte falhas, registros e tempos por arquivo.</p><button id="diagnostic-link">Abrir diagnóstico</button></div></div></section>
 </main></div>
-
 <div class="md" id="rec" hidden><div><h2 style="font-size:18px">Continuar a tarefa interrompida?</h2><p style="margin:10px 0 18px;line-height:1.7"><b id="rt"></b><br><span class="mu sm" id="ri"></span></p><div style="display:flex;gap:8px;justify-content:flex-end"><button id="rd">Dispensar</button><button class="p" id="rc">Continuar tarefa</button></div></div></div>
 <div class="md" id="fm" hidden><div style="width:min(560px,100%)"><h2 style="font-size:18px" id="ft2">Falhas</h2><div id="fl"></div><div class="pgn"><button id="fail-prev">←</button><span id="fail-page"></span><button id="fail-next">→</button></div><div style="display:flex;gap:8px;justify-content:flex-end"><button id="fa">Tentar todas de novo</button><button class="p" id="fx">Fechar</button></div></div></div>
 <div class="md" id="md" hidden><div style="text-align:center;width:min(1000px,96vw);height:90vh;display:flex;flex-direction:column"><b id="mt"></b><div class="pl" style="flex:1;min-height:0;height:auto"><img id="video-frame" style="position:absolute;inset:0;width:100%;height:100%;object-fit:contain;object-position:center" hidden><svg viewBox="0 0 24 24"><rect x="2" y="5" width="14" height="14" rx="3"/><path d="m22 8-6 4 6 4z"/></svg><i id="pvb"></i></div><p class="mu sm" id="pvs"></p><div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap"><button class="p" id="pr">Reproduzir</button><button id="pa2">Tentar novamente</button><button id="mc">Voltar à galeria</button></div></div></div><div id="toast" role="status"></div>
@@ -99,4 +205,14 @@ button,input,select{min-width:0}.fr input{min-width:0}.gal>div{min-width:0}.th{m
 <div style="display:flex;align-items:center;gap:16px"><b id="image-name" class="nm" style="flex:1"></b><button id="image-close" aria-label="Fechar imagem">Fechar ×</button></div>
 <div style="flex:1;min-height:0;position:relative;background:var(--bg);border-radius:12px"><img id="full-image" alt="" hidden style="position:absolute;inset:0;width:100%;height:100%;object-fit:contain"></div>
 <div style="display:flex;align-items:center;gap:12px"><span id="image-message" class="mu sm" style="flex:1" role="status"></span><button id="image-retry">Tentar novamente</button></div>
+</div></div>
+
+<div class="md" id="clear-history-modal" role="dialog" aria-modal="true" aria-labelledby="clear-history-title" hidden><div><h2 id="clear-history-title">Limpar histórico?</h2><p>Apagar a lista de atividades anteriores? Os arquivos baixados e as tarefas pendentes serão mantidos.</p><div class="ctl"><button id="clear-history-cancel">Cancelar</button><button class="p" id="clear-history-confirm">Limpar histórico</button></div></div></div>
+
+<div class="md" id="coverage-modal" role="dialog" aria-modal="true" aria-labelledby="coverage-title" hidden><div style="width:min(1000px,96vw);height:90vh;display:flex;flex-direction:column;gap:12px;overflow:hidden">
+<div class="ctl"><h2 id="coverage-title" style="flex:1;margin:0">Conferência da thread</h2><button id="coverage-refresh">Atualizar</button><button id="coverage-close">Fechar</button></div>
+<p id="coverage-summary" class="sm" style="white-space:pre-wrap;overflow:auto;max-height:30vh;margin:0;user-select:text;-webkit-user-select:text" role="status" tabindex="0"></p>
+<label>Página da thread <select id="coverage-page" aria-label="Página da conferência"></select></label>
+<pre id="coverage-text" style="flex:1;min-height:0;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-family:inherit;font-size:13px;background:var(--bg);padding:16px;border-radius:12px;user-select:text;-webkit-user-select:text" tabindex="0"></pre>
+<div class="ctl"><button id="coverage-prev">Detalhes anteriores</button><button id="coverage-next">Mais detalhes</button><button id="coverage-copy" title="Copiar o resumo e todos os detalhes da página escolhida">Copiar página completa</button></div>
 </div></div>

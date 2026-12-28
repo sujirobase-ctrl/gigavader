@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import re
 import time
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -57,12 +58,34 @@ class Handler(BaseHTTPRequestHandler):
         if self.path.startswith("/threads/resume"):
             data=(f'<h1 class="p-title-value">BUIDL Crash QA</h1><article class="message" id="post-1"><div class="message-body"><a href="{base}/resume.zip">resume.zip</a></div></article>').encode()
             kind="text/html"
+        elif self.path.startswith("/threads/scan"):
+            match = re.search(r"/page-(\d+)$", self.path)
+            page = int(match.group(1)) if match else 1
+            if page > 1:
+                time.sleep(2.6)
+            pages = {
+                1: ["photo1.jpg", "photo2.jpg", "photo3.jpg", "pack.zip"],
+                2: ["video.mp4", "pack.zip", "photo1.jpg", "photo2.jpg"],
+                3: ["photo1.jpg", "photo2.jpg", "photo3.jpg"],
+            }
+            links = pages.get(page, [])
+            anchors = "".join(
+                f'<a href="{base}/{name}">{name}</a>' if name.endswith('.mp4')
+                else f'<a href="{base}/{name}"><img src="{base}/photo1.jpg">{name}</a>'
+                for name in links)
+            more = "" if page >= 3 else f'<a class="pageNav-jump--next" href="{base}/threads/scan/page-{page + 1}">Próxima</a>'
+            numbered = "".join(f'<li class="pageNav-page"><a href="{base}/threads/scan/page-{n}">{n}</a></li>' for n in range(1, 4))
+            last = "" if page == 3 else f'<a class="pageNav-jump pageNav-jump--last" href="{base}/threads/scan/page-3">3</a>'
+            data = (f'<h1 class="p-title-value">Análise Android QA</h1><ul class="pageNav-main">{numbered}</ul>{last}{more}'
+                    f'<article class="message" id="post-{page}"><div class="message-body">{anchors}</div></article>').encode()
+            kind = "text/html; charset=utf-8"
         elif self.path.startswith("/threads/qa"):
             second = "page-2" in self.path
             links = ["photo3.jpg", "pack.zip"] if second else ["photo1.jpg", "photo2.jpg", "video.mp4", "unavailable.mp4"]
             anchors = "".join(f'<a href="{base}/{name}">{name}</a>' if name.endswith('.mp4') else f'<a href="{base}/{name}"><img src="{base}/photo1.jpg">{name}</a>' for name in links)
             more = "" if second else f'<a class="pageNav-jump--next" href="{base}/threads/qa/page-2">Next</a>'
-            data = (f'<h1 class="p-title-value">{TITLE}</h1>{more}'
+            last = "" if second else f'<a class="pageNav-jump pageNav-jump--last" href="{base}/threads/qa/page-2">2</a>'
+            data = (f'<h1 class="p-title-value">{TITLE}</h1>{last}{more}'
                     f'<article class="message" id="post-{2 if second else 1}"><div class="message-body">{anchors}</div></article>').encode()
             kind = "text/html"
         else:

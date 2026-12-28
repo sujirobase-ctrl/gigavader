@@ -12,7 +12,7 @@ import threading
 import time
 import webbrowser
 from collections import OrderedDict, deque
-from dataclasses import fields, replace
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlparse
@@ -27,7 +27,9 @@ from src.downloaders.media_downloader import TRANSIENT_HTTP_STATUSES
 from src.file_utils import load_state
 from src.http_client import HttpClient
 from src.preview import fetch_thumbnail, media_kind
-from src.recovery import RecoveryStore
+from src.recovery import RecoveryStore, recovery_settings, restore_options
+from src.scan_progress import estimate_scan
+from src.coverage import Coverage
 from src.video_preview import fetch_video_preview
 
 VERSION = '2.0.0'
@@ -60,6 +62,7 @@ def safe_report(logs):
 
 class DesktopManager:
     def __init__(self, controller, ids):
+        self.coverage = controller.coverage
         self.owner, self.ids, self.tasks = controller, ids, {}
         self.timing = {}
 
@@ -119,6 +122,7 @@ class DesktopManager:
     def item_bytes(self, index, amount):
         with self.owner.lock:
             self.timing[index]['received'] += amount
+            self.owner.transferred += amount
 
     def add_task(self, current_task=0, total=100):
         with self.owner.lock:
@@ -143,6 +147,7 @@ class DesktopController:
     def __init__(self, directory=None, *, default_destination=None):
         self.directory = Path(directory) if directory else Path(os.environ.get('LOCALAPPDATA', Path.home())) / 'BUIDL' / 'desktop-1.4'
         self.default_destination = default_destination or Path.home() / 'Downloads' / 'BUIDL'
+        self.coverage = Coverage(self.directory / "coverage.json")
         self.recovery = RecoveryStore(self.directory / 'recovery')
         self.lock = threading.RLock()
         self.capture_lock = threading.Lock()
@@ -163,12 +168,17 @@ class DesktopController:
         self.history = read_json(self.directory / 'history.json', [])
         self.state, self.error, self.title = 'idle', '', ''
         self.started = 0
+        self.transferred = 0
         self.elapsed = 0
         self.url, self.cookies = '', self.settings.get('cookies') or None
         self.generation = 0
+        self.catalog_revision = 0
+        self.catalog_complete = True
         self.job_ids = []
         self.requested_ids = set()
         self.client = None
+        self._covers = {}
+        self.scan_stats, self.scan_title = {}, ''
 
     def log(self, message):
         with self.lock:
@@ -208,6 +218,7 @@ class DesktopController:
         self.pause.set()
         self.error = ''
         self.started = time.monotonic()
+        self.transferred = 0
         def run():
             try:
                 function()
@@ -217,6 +228,7 @@ class DesktopController:
                     self.state = 'error'
                     self.log('Erro: ' + str(error))
             finally:
+                self.coverage.finish_download(self.cancel.is_set())
                 with self.lock:
                     self.elapsed = time.monotonic() - self.started
                     if self.cancel.is_set(): self.state = 'cancelled'
@@ -226,67 +238,121 @@ class DesktopController:
     def analyze(self, config, download=False):
         with self.lock:
             if self._busy(): raise ValueError('Aguarde ou cancele a tarefa atual.')
-            url = str(config.get('url', '')).strip()
-            if urlparse(url).scheme not in ('http', 'https') or not urlparse(url).netloc:
-                raise ValueError('Informe uma URL HTTP ou HTTPS válida.')
-            self.options = self._options(config)
-            cookies = str(config.get('cookies', '')).strip() or None
-            if cookies:
-                with HttpClient(cookies_file=cookies): pass
-            self.settings = dict(config)
-            atomic_json(self.directory / 'settings.json', self.settings)
-            self.url, self.cookies = url, cookies
-            self.preview_stop.set()
-            self.preview_stop = threading.Event()
-            self.cache.clear()
-            self.prepared = None
-            self.rows.clear()
-            self.dirty.clear()
-            self.job_ids = []
-            self.requested_ids.clear()
-            self.state = 'scanning'
-            # A new task owns a new snapshot; simulations must not clear an
-            # earlier interrupted task's durable recovery document.
-            self.recovery = RecoveryStore(self.recovery.directory)
-            if not self.options.dry_run and config.get('recovery', True):
-                self.recovery.begin(url, cookies, self.options, not download)
-            def work():
-                with HttpClient(cookies_file=cookies) as client:
-                    self.client = client
-                    manager = DesktopManager(self, [])
-                    downloader = ThreadDownloader(client, manager, self.options)
-                    prepared = downloader.prepare_thread(url)
-                    if self.cancel.is_set(): return
-                    if prepared is None or not prepared.plan:
-                        raise ValueError('Nenhum arquivo encontrado. Confira o registro de atividades e os filtros.')
-                    self._prepared(prepared)
-                    if not self.options.dry_run and config.get('recovery', True): self.recovery.save_prepared(prepared, not download)
-                    if download:
-                        self.requested_ids = set(self.rows)
-                        self._download(list(self.rows), client)
-                    else: self.state = 'gallery'
-                self.client = None
-            self._launch(work)
+            self._start_scan(config, download)
         return True
 
-    def _prepared(self, prepared):
+    def _start_scan(self, config, download, resume=None):
+        url = str(config.get('url', '')).strip()
+        if urlparse(url).scheme not in ('http', 'https') or not urlparse(url).netloc:
+            raise ValueError('Informe uma URL HTTP ou HTTPS válida.')
+        options = self._options(config)
+        if resume is not None:
+            # Keep engine-only options which have no corresponding form controls.
+            options = restore_options(resume, self.cancel, self.pause)
+        self.options = options
+        cookies = str(config.get('cookies', '')).strip() or None
+        if cookies:
+            with HttpClient(cookies_file=cookies): pass
+        self.settings = dict(config)
+        atomic_json(self.directory / 'settings.json', self.settings)
+        self.url, self.cookies = url, cookies
+        self.preview_stop.set()
+        self.preview_stop = threading.Event()
+        self.cache.clear()
+        self.prepared = None
+        self.title = ''
+        self.catalog_complete = False
+        self.generation += 1
+        self.catalog_revision += 1
+        self.rows.clear()
+        self.dirty.clear()
+        self.job_ids = []
+        self.requested_ids.clear()
+        self.scan_stats, self.scan_title = {}, ''
+        self.state = 'scanning'
+        self.recovery = RecoveryStore(self.recovery.directory)
+        if not self.options.dry_run and config.get('recovery', True):
+            self.recovery.begin(url, cookies, self.options, not download, resume=resume)
+        def work():
+            with HttpClient(cookies_file=cookies) as client:
+                self.client = client
+                manager = DesktopManager(self, [])
+                downloader = ThreadDownloader(client, manager, self.options, on_prepared=self._scan_update)
+                prepared = downloader.prepare_thread(url)
+                if self.cancel.is_set(): return
+                if prepared is None or not prepared.plan:
+                    raise ValueError('Nenhum arquivo encontrado. Confira o registro de atividades e os filtros.')
+                self._prepared(prepared, progressive=True)
+                if not self.options.dry_run and config.get('recovery', True): self.recovery.save_prepared(prepared, not download)
+                if download:
+                    self.requested_ids = set(self.rows)
+                    self._download(list(self.rows), client)
+                else: self.state = 'gallery'
+            self.client = None
+        self._launch(work)
+
+    def _scan_update(self, prepared, complete, stats):
         with self.lock:
+            if self.cancel.is_set():
+                return
+            self.scan_stats = dict(stats, complete=bool(complete))
+            if prepared is not None and prepared.title:
+                self.scan_title = prepared.title
+                self._prepared(prepared, progressive=True, complete=False)
+
+    def _prepared(self, prepared, progressive=False, complete=True):
+        with self.lock:
+            changed = (len(self.rows) != len(prepared.plan) or self.title != prepared.title
+                       or self.catalog_complete != complete
+                       or self.prepared is None or self.prepared.post_count != prepared.post_count)
+            if not progressive:
+                self.generation += 1
+                self.rows.clear()
+                self.dirty.clear()
+                self.requested_ids.clear()
+            elif len(prepared.plan) < len(self.rows):
+                raise ValueError('O catálogo parcial não pode perder arquivos já encontrados.')
             self.prepared, self.title = prepared, prepared.title
-            self.requested_ids.clear()
-            self.generation += 1
+            self.catalog_complete = complete
             kinds = {'Imagens': 'img', 'Vídeos': 'vid', 'Áudios': 'audio', 'Arquivos': 'arq'}
-            self.rows = {i: {'id': i, 'name': m.filename or Path(urlparse(m.url).path).name or 'Arquivo',
+            for i in range(len(self.rows), len(prepared.plan)):
+                m = prepared.plan[i][0]
+                self.rows[i] = {'id': i, 'name': m.filename or Path(urlparse(m.url).path).name or 'Arquivo',
                 'type': kinds[media_kind(m)], 'host': urlparse(m.origin_url or m.state_key).hostname or '',
                 'post': m.post_label, 'status': 'pending', 'progress': 0, 'size': None, 'error': ''}
-                for i, (m, _) in enumerate(prepared.plan)}
-            self.dirty = set(self.rows)
+                self.dirty.add(i)
+            if changed or not progressive:
+                self.catalog_revision += 1
 
     def catalog(self, offset=0, limit=200):
         with self.lock:
             offset, limit = max(0, int(offset)), max(1, min(500, int(limit)))
             return {'generation': self.generation, 'total': len(self.rows), 'title': self.title,
+                    'revision': self.catalog_revision, 'complete': self.catalog_complete,
                     'posts': self.prepared.post_count if self.prepared else 0,
                     'items': [dict(self.rows[i]) for i in range(offset, min(offset + limit, len(self.rows)))]}
+
+    def coverage_report(self, page=0, offset=0):
+        self.coverage.save()
+        return self.coverage.report(page, offset)
+
+    def coverage_text(self, page=0):
+        return self.coverage.copy_text(page)
+
+    def clear_history(self):
+        with self.lock:
+            atomic_json(self.directory / 'history.json', [])
+            self.history = []
+            self._covers.clear()
+        return True
+
+    def set_theme(self, theme):
+        if theme not in ('dark', 'light'):
+            raise ValueError('Tema inválido.')
+        with self.lock:
+            self.settings['theme'] = theme
+            atomic_json(self.directory / 'settings.json', self.settings)
+        return True
 
     def poll(self):
         with self.lock:
@@ -302,14 +368,20 @@ class DesktopController:
                 if len(group) < 50:
                     group.append(row)
             return {'state': self.state, 'error': self.error, 'generation': self.generation,
+                'catalog_revision': self.catalog_revision, 'catalog_complete': self.catalog_complete,
                 'items': [dict(self.rows[i]) for i in changed], 'logs': list(self.logs),
                 'queue': [dict(row) for row in (active + waiting)[:50]], 'remaining': remaining,
-                'retry_pending': bool(remaining),
+                'retry_pending': bool(remaining), 'transferred': self.transferred,
+                'transfer_total': len(self.requested_ids),
+                'transfer_done': len(self.requested_ids) - remaining,
+                'scan': dict(self.scan_stats, title=self.scan_title) if self.state == 'scanning' else {},
+                'scan_progress': estimate_scan(self.scan_stats,time.monotonic()) if self.state == 'scanning' else {},
                 'elapsed': time.monotonic() - self.started if self._busy() else self.elapsed,
                 'history': self.history, 'saved': self.recovery.document.get('updated') if self.recovery.document else None}
 
     def download(self, ids=None, continuation=False):
         with self.lock:
+            if not self.catalog_complete: raise ValueError('Conclua a análise antes de baixar o catálogo parcial.')
             if self._busy(): raise ValueError('Uma operação já está em andamento.')
             if not self.prepared: raise ValueError('Analise uma thread primeiro.')
             ids = list(self.rows) if ids is None else list(dict.fromkeys(int(i) for i in ids))
@@ -345,6 +417,11 @@ class DesktopController:
             cached = state.get(prepared.plan[i][0].state_key)
             if ThreadDownloader._cached_file_is_complete(cached, prepared.root):
                 verified[i] = cached
+        self.coverage.attach_catalog(prepared)
+        self.coverage.select({prepared.plan[i][0].state_key for i in ids})
+        for i in verified:
+            self.coverage.status(prepared.plan[i][0].state_key, 'existing')
+        self.coverage.save()
         pending = [i for i in ids if i not in verified]
         with self.lock:
             if self.state == 'scanning':
@@ -429,19 +506,23 @@ class DesktopController:
             if discard:
                 Path(document['_path']).unlink(missing_ok=True)
                 return True
-            allowed = {f.name for f in fields(ThreadOptions)} - {'cancel_event', 'pause_event'}
-            self.options = ThreadOptions(**{k: v for k, v in document['options'].items() if k in allowed}, cancel_event=self.cancel, pause_event=self.pause)
-            self.url, self.cookies = document['url'], document.get('cookies_file')
-            self.recovery.begin(self.url, self.cookies, self.options, document['preview'], document)
             prepared = RecoveryStore.restore_prepared(document)
+            config = dict(self.settings, **recovery_settings(document))
             if prepared is None:
-                config = dict(self.settings, url=self.url, cookies=self.cookies or '', destination=self.options.download_path)
-                return self.analyze(config, not document['preview'])
+                self._start_scan(config, not document["preview"], resume=document)
+                return {"scanning": True, "download": not document["preview"], "settings": config}
+            self.options = restore_options(document, self.cancel, self.pause)
+            self.url, self.cookies = document['url'], document.get('cookies_file')
+            self.coverage.attach_catalog(prepared, self.url)
+            self.coverage.save()
+            self.settings = config
+            atomic_json(self.directory / "settings.json", config)
+            self.recovery.begin(self.url, self.cookies, self.options, document["preview"], resume=document)
             self._prepared(prepared)
             selection = document.get('selection')
             self.state = 'gallery'
             return {'ids': [i for i, (m, _) in enumerate(prepared.plan) if selection is None or m.state_key in selection],
-                    'download': document.get('phase') != 'selection'}
+                    'download': document.get('phase') != 'selection', 'settings': config}
 
     def choose(self, kind):
         import webview
@@ -529,6 +610,40 @@ class DesktopController:
         with self.lock:
             atomic_json(check_file, {'source': source, 'check': check})
         return {**status, **check}
+
+    def history_cover(self, history_index):
+        """Return a small JPEG cover from the media already saved for a history entry."""
+        try:
+            record = self.history[int(history_index)]
+        except (IndexError, ValueError, TypeError):
+            return None
+        folder = Path(record.get('path') or '')
+        key = (str(folder), record.get('date'))
+        with self.lock:
+            if key in self._covers:
+                return self._covers[key]
+        cover = None
+        try:
+            from PIL import Image, ImageOps
+            if folder.is_dir():
+                image_file = None
+                for candidate in sorted(folder.rglob('*')):
+                    if candidate.is_file() and candidate.suffix.lower() in ('.jpg', '.jpeg', '.png', '.webp', '.bmp'):
+                        image_file = candidate
+                        break
+                if image_file is not None and image_file.stat().st_size <= 40 * 1024 * 1024:
+                    with Image.open(image_file) as image:
+                        fitted = ImageOps.fit(image.convert('RGB'), (480, 300), Image.Resampling.LANCZOS)
+                        out = io.BytesIO()
+                        fitted.save(out, format='JPEG', quality=80)
+                        cover = 'data:image/jpeg;base64,' + base64.b64encode(out.getvalue()).decode('ascii')
+        except (OSError, ValueError):
+            cover = None
+        with self.lock:
+            if len(self._covers) > 24:
+                self._covers.clear()
+            self._covers[key] = cover
+        return cover
 
     def open_folder(self, history_index=None):
         path = Path(self.history[int(history_index)]['path']) if history_index is not None else self.prepared.root if self.prepared else Path(self.settings.get('destination') or self.default_destination)
@@ -679,7 +794,7 @@ def _api_method(name):
     return invoke
 
 
-for _name in ('bootstrap', 'analyze', 'catalog', 'poll', 'download', 'pause_download',
+for _name in ('coverage_text', 'coverage_report', 'bootstrap', 'clear_history', 'set_theme', 'history_cover', 'analyze', 'catalog', 'poll', 'download', 'pause_download',
               'cancel_download', 'retry', 'recover', 'choose', 'update_cookies', 'copy_text', 'capture_cookies', 'cookie_status',
               'open_folder', 'open_origin', 'preview', 'image_preview', 'stop_preview', 'report', 'file_timings'):
     setattr(DesktopAPI, _name, _api_method(_name))

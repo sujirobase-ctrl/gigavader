@@ -23,6 +23,8 @@ from src.downloaders import ThreadDownloader, ThreadOptions
 from src.http_client import HttpClient
 from src.resolvers import refresh_media
 from src.recovery import RecoveryStore
+from src.scan_progress import estimate_scan
+from src.coverage import Coverage
 
 CAPTURE_PREFIX = "# BUIDL-WebView: "
 CAPTURE_HOSTS = {"simpcity.cr", "www.simpcity.cr"}
@@ -47,14 +49,49 @@ def redacted(text):
     return re.sub(r"(https?://[^\s?]+)\?[^\s]+", r"\1?[oculto]", str(text))
 
 
+_EVENTS = {
+    "Page parsed": "Página analisada", "Thread parsed": "Tópico analisado",
+    "Page error": "Erro na página", "Access denied": "Acesso negado",
+    "Unexpected error": "Erro inesperado", "Checkpoint error": "Erro ao salvar progresso",
+    "Download failed": "Falha no download", "Downloaded": "Arquivo baixado",
+    "Dry run": "Simulação", "Nothing to download": "Nada para baixar",
+    "Queued": "Na fila", "Filtered": "Filtrado", "Duplicate": "Duplicado",
+    "Resolved": "Link identificado", "Refreshing link": "Atualizando link",
+}
+_NOTICES = {
+    "Empty thread": "Nenhuma publicação encontrada no tópico.",
+    "No media links": "Nenhum link de mídia compatível encontrado. Verifique o acesso ao tópico.",
+    "All hosts unresolved": "Nenhum servidor retornou arquivos. Verifique o acesso e tente novamente.",
+    "Many unresolved hosts": "Alguns servidores não retornaram arquivos.",
+    "Login required": "É necessário entrar no fórum para acessar o tópico.",
+    "Cancelled": "Operação cancelada.",
+    "Incomplete files left": "Arquivos incompletos preservados para retomada.",
+    "Cleaned .part": "Arquivos temporários incompletos removidos.",
+}
+
+
+def activity_text(event, details):
+    if event in _NOTICES:
+        return _NOTICES[event]
+    if event in ("Page parsed", "Thread parsed"):
+        details = re.sub(r"(\d+) posts(?=,|$)", lambda m: m[1] + (" publicação" if m[1] == "1" else " publicações"), details)
+        details = re.sub(r"(\d+) files$", lambda m: m[1] + (" arquivo" if m[1] == "1" else " arquivos"), details)
+    if event == "Dry run":
+        details = details.replace("Would download ", "Arquivo previsto: ")
+    if event == "Page error":
+        details = details.replace(" for http", " em http")
+    return redacted(f"{_EVENTS.get(event, event)}: {details}")
+
+
 class MobileManager:
     def __init__(self, engine):
+        self.coverage = engine.coverage
         self.engine = engine
 
     def update_log(self, event="", details="", verbose_only=False, **_kwargs):
         if verbose_only:
             return
-        message = redacted(f"{event}: {details}")
+        message = activity_text(event, details)
         with self.engine.lock:
             self.engine.logs.append(message)
             if any(word in event.lower() for word in ("failed", "error", "unresolved", "unsupported", "empty thread")):
@@ -76,7 +113,9 @@ class MobileManager:
     def item_result(self, index, outcome):
         with self.engine.lock:
             row = self.engine.rows[self.engine.active_ids[index]]
-            if outcome is None:
+            if self.engine.cancel_event.is_set() and (outcome is None or outcome.result == TaskResult.FAILED):
+                row.update(status="cancelled", error="")
+            elif outcome is None:
                 row.update(status="pending")
             else:
                 state = {TaskResult.COMPLETED: "completed", TaskResult.SKIPPED: "skipped", TaskResult.FAILED: "failed"}[outcome.result]
@@ -88,6 +127,11 @@ class MobileManager:
             if index < len(self.engine.active_ids):
                 self.engine.rows[self.engine.active_ids[index]].update(size=total, done=0)
         return index
+
+    def item_bytes(self, index, amount):
+        # Parallel downloads report progress as a percentage, not a byte count.
+        with self.engine.lock:
+            self.engine.transferred += amount
 
     def update_task(self, task_id, **kwargs):
         with self.engine.lock:
@@ -116,8 +160,11 @@ class Engine:
         self.fingerprint = None
         self.queue_id = 0
         self.scan_count = 0
+        self.scan_incomplete = False
+        self.catalog_revision = 0
+        self.scan_stats = {}
         self.state = "idle"
-        self.message = "Pronto para analisar uma thread"
+        self.message = "Pronto para analisar um tópico"
         self.busy = False
         self.logs = deque(maxlen=150)
         self.errors = deque(maxlen=300)
@@ -125,10 +172,12 @@ class Engine:
         self.total = 0
         self.worker = None
         self.settings = {}
+        self.coverage = Coverage(self.private_dir / "coverage.json")
         self.manager = MobileManager(self)
         self.recovery = RecoveryStore(self.private_dir / "recovery")
         self.rows, self.active_ids, self.selection = [], [], []
         self.started = time.monotonic()
+        self.transferred = 0
         self.history_path = self.private_dir / "history.json"
         try: self.history = json.loads(self.history_path.read_text(encoding="utf-8"))
         except (OSError, ValueError): self.history = []
@@ -183,7 +232,7 @@ class Engine:
 
     def select(self, queue_id, indices_json):
         with self.lock:
-            if self.busy or self.prepared is None or queue_id != self.queue_id: return
+            if self.busy or self.scan_incomplete or self.prepared is None or queue_id != self.queue_id: return
             indices = json.loads(indices_json)
             self.selection = sorted({int(i) for i in indices if 0 <= int(i) < len(self.prepared.plan)})
             if self.recovery.document:
@@ -204,7 +253,11 @@ class Engine:
             if self.prepared is None:
                 self.scan(json.dumps(self.settings), True, run)
                 return
+            self.scan_incomplete = False
+            self.coverage.attach_catalog(self.prepared, document['url'])
+            self.coverage.save()
             self.queue_id += 1
+            self.catalog_revision += 1
             self._reset_rows()
             selected = document.get("selection")
             self.selection = [i for i, (m, _) in enumerate(self.prepared.plan) if selected is None or m.state_key in selected]
@@ -218,8 +271,11 @@ class Engine:
 
     def queue(self, offset=0, status="Todos"):
         with self.lock:
-            rows = [r for r in self.rows if status == "Todos" or r["status"] == status]
-            return json.dumps(dict(total=len(rows), rows=rows[max(0, int(offset)):max(0, int(offset))+50]), ensure_ascii=False)
+            rows = self.rows if status == "Todos" else [r for r in self.rows if r["status"] == status]
+            start = max(0, int(offset))
+            return json.dumps(dict(total=len(rows), paused=self.state == "paused",
+                                   has_failures=not self.busy and any(r["status"] == "failed" for r in self.rows),
+                                   rows=rows[start:start+50]), ensure_ascii=False)
 
     def retry(self, indices_json="null"):
         ids = json.loads(indices_json)
@@ -230,6 +286,12 @@ class Engine:
     def history_json(self):
         with self.lock: return json.dumps(self.history, ensure_ascii=False)
 
+    def clear_history(self):
+        with self.lock:
+            atomic_json(self.history_path, [])
+            self.history = []
+        return True
+
     def report(self):
         with self.lock:
             return json.dumps(dict(version="2.0.0", state=self.state, counts=self.counts,
@@ -238,8 +300,15 @@ class Engine:
 
     def snapshot(self):
         with self.lock:
+            active = self.state in {"downloading", "paused"} and self.active_ids and self.active_ids[0] < len(self.rows)
+            first = self.active_ids[0] if active else -1
+            single_pct = self.rows[first].get("pct", 0) if active and len(self.active_ids) == 1 else 0
             return json.dumps(dict(state=self.state, message=self.message, busy=self.busy,
+                                   transferred=self.transferred, single_pct=single_pct, cover_index=first,
                                    queue_id=self.queue_id, scan_count=self.scan_count,
+                                   catalog_revision=self.catalog_revision, scan_stats=self.scan_stats,
+                                   scan_progress=estimate_scan(self.scan_stats,time.monotonic()) if self.state=="scanning" else {},
+                                   catalog_complete=not self.scan_incomplete,
                                    selection=self.selection, settings=self.settings, elapsed=round(time.monotonic()-self.started),
                                    recoveries=[dict(id=Path(d["_path"]).name, title=d.get("prepared", {}).get("title", "Análise interrompida")) for d in self.recoveries],
                                    title=self.prepared.title if self.prepared else "",
@@ -285,8 +354,12 @@ class Engine:
                     self.message = redacted(str(error))
                     self.errors.append(self.message)
             finally:
+                self.coverage.finish_download(self.cancel_event.is_set())
                 with self.lock:
                     if self.cancel_event.is_set():
+                        for row in self.rows:
+                            if row["status"] == "downloading":
+                                row.update(status="cancelled", error="")
                         self.state, self.message = "cancelled", "Fila interrompida. Os arquivos concluídos foram mantidos."
                     self.busy = False
                     if state == "downloading" or self.total:
@@ -313,10 +386,19 @@ class Engine:
 
         def action():
             with self._client() as client:
-                downloader = ThreadDownloader(client, self.manager, self._options(settings))
+                downloader = ThreadDownloader(client, self.manager, self._options(settings),
+                                              on_prepared=self._scan_progress)
                 if force or self.prepared is None or fingerprint != self.fingerprint:
-                    self.settings = settings
-                    self.prepared = None
+                    with self.lock:
+                        self.settings = settings
+                        self.prepared = None
+                        self.fingerprint = None
+                        self.scan_incomplete = True
+                        self.queue_id += 1
+                        self.catalog_revision += 1
+                        self.selection = []
+                        self.rows = []
+                        self.scan_stats = {}
                     self.recovery = RecoveryStore(self.private_dir / "recovery")
                     self._save_session(not download_all)
                     prepared = downloader.prepare_thread(url)
@@ -326,19 +408,47 @@ class Engine:
                         raise ValueError("Nenhum arquivo encontrado. Verifique a URL, os cookies e os avisos.")
                     with self.lock:
                         self.prepared, self.fingerprint = prepared, fingerprint
-                        self.queue_id += 1
+                        self.scan_incomplete = False
                         self.scan_count += 1
                         self.selection = []
                         self._reset_rows()
+                        self.catalog_revision += 1
                         self._save_session(not download_all)
                 self.settings = settings
                 if download_all:
                     self._download(downloader, None)
                 else:
                     with self.lock:
-                        self.state, self.message = "ready", f"{len(self.prepared.plan)} arquivos encontrados. Escolha na galeria."
+                        count = len(self.prepared.plan)
+                        label = "1 arquivo encontrado" if count == 1 else f"{count} arquivos encontrados"
+                        self.state, self.message = "ready", label + ". Escolha na galeria."
 
         self._begin("scanning", "Analisando páginas e resolvendo links…", action)
+
+    def _scan_progress(self, prepared, complete, stats):
+        with self.lock:
+            if self.cancel_event.is_set():
+                return
+            changed = self.prepared is None or len(self.rows)!=len(prepared.plan)
+            self.prepared = prepared
+            self.scan_stats = stats
+            if changed: self.catalog_revision += 1
+            count = len(prepared.plan)
+            found = "1 arquivo encontrado" if count == 1 else f"{count} arquivos encontrados"
+            page = int(stats.get("page") or stats.get("pages") or 0)
+            last = int(stats.get("page_last") or 0)
+            if complete:
+                self.message = "Finalizando a análise…"
+            elif last:
+                self.message = f"Página {min(last, max(1, page))} de {last} · {found}"
+            elif page:
+                self.message = f"Página {page} · total ainda não confirmado · {found}"
+            else:
+                self.message = "Analisando links… " + found
+            # Partial catalogs are previews. A recovery must rescan until the
+            # complete plan has been durably saved, so no file is omitted.
+            if len(self.rows) != len(prepared.plan):
+                self._reset_rows()
 
     def items(self):
         with self.lock:
@@ -358,11 +468,20 @@ class Engine:
                 raise ValueError("Arquivo inválido")
             return self.prepared.plan[index][0]
 
+    def coverage_report(self, page=0, offset=0):
+        self.coverage.save()
+        return json.dumps(self.coverage.report(page, offset), ensure_ascii=False)
+
+    def coverage_text(self, page=0):
+        return self.coverage.copy_text(page)
+
     def download(self, queue_id, indices_json, retry=False):
         indices = json.loads(indices_json)
         with self.lock:
+            if self.busy or self.scan_incomplete:
+                raise ValueError("Conclua a análise antes de baixar.")
             if self.prepared is None or queue_id != self.queue_id:
-                raise ValueError("Analise uma thread primeiro.")
+                raise ValueError("Analise um tópico primeiro.")
             selected = None if indices is None else {self._item(queue_id, int(i)).state_key for i in indices}
             if selected == set():
                 raise ValueError("Selecione pelo menos um arquivo.")
@@ -376,8 +495,11 @@ class Engine:
 
     def _download(self, downloader, selected, retry=False):
         with self.lock:
+            self.transferred = 0
             self.state, self.message = "downloading", "Baixando arquivos…"
             self.active_ids = [i for i, (m, _) in enumerate(self.prepared.plan) if selected is None or m.state_key in selected]
+            self.coverage.attach_catalog(self.prepared)
+            self.coverage.select({self.prepared.plan[i][0].state_key for i in self.active_ids})
             if not retry: self.selection = list(self.active_ids)
             self._save_session(False)
             if self.recovery.document and not self.settings.get("dry_run"):

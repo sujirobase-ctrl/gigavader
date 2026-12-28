@@ -8,6 +8,10 @@ cookies.txt
 *.key
 *.p12
 *.pfx
+*.jks
+*.keystore
+**/key.properties
+**/signing.properties
 
 # Downloads, logs and user state
 Downloads/
@@ -54,5 +58,8 @@ tests/_tmp_*/
 cookie-check.json
 settings.json
 history.json
+coverage.json
+destination.json
+**/recovery/
 BUIDL-diagnostico.txt
 BUIDL-tempos.csv

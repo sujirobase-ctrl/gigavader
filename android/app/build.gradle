@@ -21,6 +21,13 @@ android {
         targetCompatibility JavaVersion.VERSION_17
     }
     buildFeatures { buildConfig true }
+    signingConfigs {
+        debug {
+            // Keep manual updates compatible when Android cache locations change.
+            def existingDebugKey = new File(System.getProperty('user.home'), '.android/debug.keystore')
+            if (existingDebugKey.isFile()) { storeFile existingDebugKey }
+        }
+    }
     buildTypes {
         qa {
             initWith debug

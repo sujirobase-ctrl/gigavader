@@ -9,5 +9,5 @@ a = Analysis(['desktop.py'], pathex=[SPECPATH], binaries=binaries,
     datas=data, hiddenimports=hidden + ['webview.platforms.edgechromium', 'av'],
     excludes=['tkinter', 'customtkinter', 'PyQt5', 'PyQt6', 'PySide2', 'PySide6'], noarchive=False)
 pyz = PYZ(a.pure)
-exe = EXE(pyz, a.scripts, a.binaries, a.datas, [], name='BUIDL-2.0.0-Teste', console=False,
+exe = EXE(pyz, a.scripts, a.binaries, a.datas, [], name='BUIDL-2.0.0-Dark-Purple', console=False,
     debug=False, strip=False, upx=False, icon='desktop_ui/buidl.ico')

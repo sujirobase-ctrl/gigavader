@@ -5,13 +5,15 @@ from __future__ import annotations
 import re
 import threading
 import time
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from urllib.parse import urljoin, urlparse
 
 from bs4 import BeautifulSoup
 
+from src.coverage import Coverage
 from src.config import FailReason, SkipReason, TaskResult, download_root
 from src.error_summary import summarize_error
 from src.file_utils import load_state, matches_any, sanitize_name, save_state, record_state
@@ -82,6 +84,40 @@ class PreparedThread:
     post_count: int
 
 
+class _ResolverWorkers:
+    """Keep worker-owned sessions warm for one complete scan."""
+    def __init__(self, owner):
+        self.owner = owner
+        self.workers = 8 if hasattr(owner.client, 'fork') else 1
+        self.executor = ThreadPoolExecutor(max_workers=self.workers, thread_name_prefix='buidl-scan')
+        self.local = threading.local()
+        self.clients = []
+        self.lock = threading.Lock()
+
+    def resolve(self, match, passwords):
+        if not self.owner._wait_until_runnable():
+            return []
+        if not hasattr(self.local, 'client'):
+            self.local.client = self.owner.client.fork() if self.workers > 1 else self.owner.client
+            if self.local.client is not self.owner.client:
+                with self.lock:
+                    self.clients.append(self.local.client)
+        with self.lock:
+            self.owner.scan_stats['active_queries'] = self.owner.scan_stats.get('active_queries',0) + 1
+        try:
+            return resolve(match.url, self.local.client, passwords=passwords)
+        finally:
+            with self.lock:
+                self.owner.scan_stats['active_queries'] -= 1
+                self.owner.scan_stats['queries_done'] = self.owner.scan_stats.get('queries_done',0) + 1
+                self.owner.scan_stats['activity_at'] = time.monotonic()
+
+    def close(self):
+        self.executor.shutdown(wait=True, cancel_futures=True)
+        for client in self.clients:
+            client.close()
+
+
 class ThreadDownloader:
     """Walk a forum thread and download every media item it references."""
 
@@ -92,7 +128,11 @@ class ThreadDownloader:
         options: ThreadOptions,
         *,
         reuse_bunkr: bool = False,
+        on_prepared=None,
     ) -> None:
+        self.coverage = vars(live_manager).get('coverage') or Coverage()
+        self.on_prepared = on_prepared
+        self.scan_stats = {}
         self.client = client
         self.live_manager = live_manager
         self.options = options
@@ -109,6 +149,9 @@ class ThreadDownloader:
             reuse_bunkr=reuse_bunkr,
         )
 
+        self.downloader.coverage = self.coverage
+        self.downloader.coverage_keys = {}
+
     def download_thread(self, url: str) -> bool:
         """Download a whole thread. Returns True when something failed."""
         prepared = self.prepare_thread(url)
@@ -116,8 +159,41 @@ class ThreadDownloader:
 
     def prepare_thread(self, url: str) -> PreparedThread | None:
         """Collect requested pages and resolve links without downloading."""
+        self.coverage.reset(url, 'Todas as páginas a partir do link' if self.options.all_pages else f'Limite de {max(self.options.max_pages, 1)} página(s) a partir do link')
+        self._resolver_workers = _ResolverWorkers(self)
+        try:
+            result = self._prepare_thread(url)
+            self.coverage.finish_scan('complete' if result is not None else 'interrupted' if self._cancelled() else 'incomplete')
+            return result
+        except Exception:
+            self.coverage.finish_scan('interrupted' if self._cancelled() else 'incomplete')
+            raise
+        finally:
+            self._resolver_workers.close()
+            self._resolver_workers = None
+
+    def _prepare_thread(self, url: str) -> PreparedThread | None:
         self.thread_url = url
-        pages = self._collect_pages(url)
+        self.scan_stats = dict(links=0, queries=0, reused=0, pages=0, files=0,
+                               page=0, page_last=0, pages_total=0, pages_done=0,
+                               links_total=0, links_done=0, page_links_total=0, page_links_done=0,
+                               started_at=time.monotonic(), activity_at=time.monotonic())
+        self._scan_cache = {}
+        self._scan_seen = set()
+        self._scan_plan = []
+        self._scan_warning = dict(posts=0, posts_with_links=0, unresolved_hosts=0)
+        self._streamed_pages = False
+        self._scan_title = ''
+        self._scan_posts = 0
+        self._scan_last_update = 0.0
+        self._scan_page_total_set = False
+        self._scan_start_page = 1
+        self._scan_last_page_no = 0
+        self._on_page = self._prepare_page
+        try:
+            pages = self._collect_pages(url)
+        finally:
+            self._on_page = None
         if self._cancelled():
             self._log_cancelled()
             return None
@@ -127,8 +203,10 @@ class ThreadDownloader:
             )
             return None
         title, posts = pages
+        self._scan_title, self._scan_posts = title, len(posts)
         root = self._download_root() / sanitize_name(title)
-        media_plan = self._build_plan(posts, root)
+        media_plan = self._scan_plan if self._streamed_pages else self._build_plan(posts, root)
+        self._warn_if_session_looks_stale(planned=len(media_plan), **self._scan_warning)
         if self._cancelled():
             self._log_cancelled()
             return None
@@ -136,14 +214,38 @@ class ThreadDownloader:
             event="Thread parsed",
             details=f"{title} — {len(posts)} posts, {len(media_plan)} files",
         )
-        return PreparedThread(title, root, media_plan, len(posts))
+        prepared = PreparedThread(title, root, media_plan, len(posts))
+        if self.on_prepared:
+            self.on_prepared(prepared, True, dict(self.scan_stats))
+        return prepared
+
+    def _prepare_page(self, title, posts):
+        self._streamed_pages = True
+        self._scan_title = title
+        self._scan_posts += len(posts)
+        root = self._download_root() / sanitize_name(title)
+        self._build_plan(posts, root)
+        self.scan_stats['pages_done'] = self.scan_stats.get('pages_done',0) + 1
+        self._publish_scan(root, force=True)
+
+    def _publish_scan(self, root, force=False):
+        if not self.on_prepared:
+            return
+        now = time.monotonic()
+        if not force and now - self._scan_last_update < 0.35:
+            return
+        if not force:
+            self._scan_last_update = now
+        plan = self._scan_plan
+        self.scan_stats['files'] = len(plan)
+        self.on_prepared(PreparedThread(self._scan_title, root, list(plan), self._scan_posts),
+                         False, dict(self.scan_stats))
 
     def download_prepared(
         self, prepared: PreparedThread, selected_keys: set[str] | None = None,
     ) -> bool:
         """Download this queue. None means all; an empty set means none."""
-        if self._cancelled():
-            return True
+        self.coverage.attach_catalog(prepared)
         known_keys = {media.state_key for media, _ in prepared.plan}
         if selected_keys is not None and not selected_keys <= known_keys:
             raise ValueError("A seleção não pertence à thread analisada.")
@@ -151,6 +253,10 @@ class ThreadDownloader:
             (media, folder) for media, folder in prepared.plan
             if selected_keys is None or media.state_key in selected_keys
         ]
+        self.coverage.select({m.state_key for m, _ in media_plan})
+        if self._cancelled():
+            self.coverage.finish_download(True)
+            return True
         if not media_plan:
             self.live_manager.update_log(
                 event="Nothing to download",
@@ -164,7 +270,10 @@ class ThreadDownloader:
                 file_id = record.get("bunkr_file_id") if isinstance(record, dict) else None
                 if isinstance(file_id, str) and self._cached_file_is_complete(record, prepared.root):
                     self.downloader.remember_bunkr(file_id, prepared.root / record["path"], record["size"])
-        had_failure = self._run_downloads(media_plan, state, prepared.root)
+        try:
+            had_failure = self._run_downloads(media_plan, state, prepared.root)
+        finally:
+            self.coverage.finish_download(self._cancelled())
         if self._cancelled():
             self._log_cancelled()
         self._report_leftover_parts(prepared.root)
@@ -241,21 +350,55 @@ class ThreadDownloader:
 
     # Private helpers
     def _collect_pages(self, url: str) -> tuple[str, list[ParsedPost]] | None:
+        # A single next-page fetch overlaps link resolution. It never guesses
+        # page URLs or gets ahead of the page limit / advertised Next link.
+        if not hasattr(self.client, 'fork'):
+            return self._collect_pages_serial(url)
+        page_client = self.client.fork()
+        with ThreadPoolExecutor(max_workers=1, thread_name_prefix='buidl-next-page') as pool:
+            self._page_prefetch = (pool, page_client)
+            try:
+                return self._collect_pages_serial(url)
+            finally:
+                self._page_prefetch = None
+                # Closing the client happens after the one in-flight request.
+                pool.shutdown(wait=True, cancel_futures=True)
+                page_client.close()
+
+    def _collect_pages_serial(self, url: str) -> tuple[str, list[ParsedPost]] | None:
         posts: list[ParsedPost] = []
         title = ""
         current = url
         pages_left = 10_000 if self.options.all_pages else max(self.options.max_pages, 1)
+        prefetched = None
+        visited = set()
+        page_failed = False
 
         while current and pages_left > 0:
             if not self._wait_until_runnable():
                 break
+            if current in visited:
+                self.live_manager.update_log(event='Page error', details='Paginação repetida; a busca parou para evitar um ciclo.')
+                page_failed = True
+                break
+            visited.add(current)
+            audit_page = ThreadParser(BeautifulSoup('', 'html.parser'), current).page_number()
+            self.coverage.page(audit_page, current, 'failed_page', next_url=current)
             try:
-                response = self.client.get(current)
+                if prefetched is not None:
+                    response = prefetched.result()
+                    prefetched = None
+                    page_client = self._page_prefetch[1]
+                    if hasattr(page_client, 'session') and hasattr(self.client, 'session'):
+                        self.client.session.cookies.update(page_client.session.cookies)
+                else:
+                    response = self.client.get(current)
             except Exception as error:  # noqa: BLE001
                 self.live_manager.update_log(
                     event="Page error",
                     details=f"{current}: {error}",
                 )
+                page_failed = True
                 break
 
             if response.status_code in (401, 403):
@@ -271,6 +414,7 @@ class ThreadDownloader:
                     event="Access denied",
                     details=details,
                 )
+                page_failed = True
                 break
 
             if response.status_code >= 400:
@@ -278,14 +422,42 @@ class ThreadDownloader:
                     event="Page error",
                     details=f"HTTP {response.status_code} for {current}",
                 )
+                page_failed = True
                 break
-
-            from bs4 import BeautifulSoup  # noqa: PLC0415
 
             soup = BeautifulSoup(response.text, "html.parser")
             parser = ThreadParser(soup, current)
             if not title:
                 title = parser.parse_title()
+            if not self._scan_page_total_set:
+                self._scan_start_page = parser.page_number()
+                self._scan_page_total_set = True
+            page_number = parser.page_number()
+            self._scan_last_page_no = page_number
+            self.scan_stats['page'] = page_number
+            has_next = parser.next_page_url() is not None
+            self.scan_stats['activity_at'] = time.monotonic()
+            # The thread's last page is the natural end of the analysis.
+            # It is advertised by XenForo's pagination; when absent (or
+            # when the page limit cuts it short) the loop itself decides.
+            if not has_next:
+                end = page_number
+            else:
+                last = parser.confirmed_last_page()
+                if last is not None and last > page_number:
+                    end = last if self.options.all_pages else min(
+                        last, self._scan_start_page + max(self.options.max_pages, 1) - 1)
+                elif not self.options.all_pages:
+                    end = self._scan_start_page + max(self.options.max_pages,1) - 1
+                else:
+                    end = 0
+            if end:
+                self.scan_stats['page_last'] = max(end,self.scan_stats.get('page_last',0)) if has_next else end
+                end = self.scan_stats['page_last']
+                self.scan_stats['pages_total'] = max(1, end - self._scan_start_page + 1)
+
+            if has_next and self.scan_stats.get('page_last',0) and page_number >= self.scan_stats['page_last']:
+                self.scan_stats['page_last'] = self.scan_stats['pages_total'] = 0
 
             page_posts = parser.parse_posts()
 
@@ -298,17 +470,42 @@ class ThreadDownloader:
                         "session (--cookies path/to/cookies.txt)."
                     ),
                 )
+                page_failed = True
                 break
 
+            self.coverage.page(page_number, current, 'pending', page_posts, next_url=current)
             posts.extend(page_posts)
+            self.scan_stats['pages'] = self.scan_stats.get('pages', 0) + 1
+            next_url = parser.next_page_url() if pages_left > 1 else None
+            prefetch = getattr(self, '_page_prefetch', None)
+            if prefetch and next_url and next_url not in visited and not self._cancelled():
+                pool, page_client = prefetch
+                if hasattr(page_client, 'session') and hasattr(self.client, 'session'):
+                    page_client.session.cookies.update(self.client.session.cookies)
+                prefetched = pool.submit(page_client.get, next_url)
+            callback = getattr(self, "_on_page", None)
+            if callback and page_posts:
+                callback(title or "thread", page_posts)
             self.live_manager.update_log(
                 event="Page parsed",
                 details=f"{current} — {len(page_posts)} posts",
             )
 
+            self.coverage.page(page_number, current, 'read', next_url=next_url or '')
+            self.coverage.save()
             pages_left -= 1
-            current = parser.next_page_url() if pages_left > 0 else None
+            current = next_url
 
+        if posts and page_failed and not self._cancelled():
+            raise RuntimeError('A análise não foi concluída: uma página falhou. Os resultados parciais foram mantidos; tente atualizar o tópico.')
+        scanned = self.scan_stats.get('pages', 0)
+        if scanned:
+            # Close the progress at the real last processed page even when the
+            # thread ended before the advertised page or the page limit hit.
+            self.scan_stats['pages_done'] = scanned
+            self.scan_stats['pages_total'] = scanned
+            self.scan_stats['page_last'] = self._scan_last_page_no or scanned
+            self.scan_stats['page'] = self.scan_stats['page_last']
         if not posts:
             return None
         return title or "thread", posts
@@ -318,8 +515,8 @@ class ThreadDownloader:
         posts: list[ParsedPost],
         root: Path,
     ) -> list[tuple[ResolvedMedia, Path]]:
-        plan: list[tuple[ResolvedMedia, Path]] = []
-        seen: set[str] = set()
+        plan: list[tuple[ResolvedMedia, Path]] = getattr(self, "_scan_plan", [])
+        seen: set[str] = getattr(self, "_scan_seen", set())
         posts_with_links = 0
         unresolved_hosts = 0
 
@@ -331,123 +528,198 @@ class ThreadDownloader:
             or post.post_number in self.options.post_ids
         ]
 
+        parsed_matches = []
         for post in selected:
-            if not self._wait_until_runnable():
-                break
-            matches = parse_hosts(post.html_content)
-            if not matches:
-                continue
+            if not self._wait_until_runnable(): break
+            parsed_matches.append((post,parse_hosts(post.html_content)))
+        by_post = {id(post): matches for post, matches in parsed_matches}
+        for post in posts:
+            matches = by_post.get(id(post), [])
+            known = {m.url for m in matches}
+            soup = BeautifulSoup(post.html_content, 'html.parser')
+            references = {urljoin(getattr(self, 'thread_url', ''), node.get(attr))
+                for selector, attr in (('a[href]', 'href'), ('video[src],source[src],img[src]', 'src'), ('img[data-src]', 'data-src'))
+                for node in soup.select(selector) if node.get(attr)}
+            other = sorted(u for u in references - known if urlparse(u).scheme in ('http', 'https'))
+            self.coverage.post(post, matches, other, excluded=post not in selected,
+                               pending=id(post) not in by_post)
+        page_links = sum(len(matches) for _,matches in parsed_matches)
+        self.scan_stats['page_links_total'] = page_links
+        self.scan_stats['page_links_done'] = 0
+        self.scan_stats['links_total'] = self.scan_stats.get('links_total',0) + page_links
+        self._scan_root = root
+        self._publish_scan(root,force=True)
 
-            posts_with_links += 1
-            # Associate each thumbnail only with its own link, not an album
-            # or an unrelated image elsewhere in the post.
-            thumbnails = {}
-            base_url = getattr(self, "thread_url", "")
-            post_soup = BeautifulSoup(post.html_content, "html.parser")
-            for anchor in post_soup.select("a[href]"):
-                image = anchor.select_one("img")
-                if image:
-                    src = image.get("data-src") or image.get("src")
-                    if src:
-                        thumbnails[urljoin(base_url, anchor["href"])] = urljoin(base_url, src)
-            for video in post_soup.select("video[poster]"):
-                sources = [video.get("src")] + [node.get("src") for node in video.select("source[src]")]
-                for source in sources:
-                    if source and video.get("poster"):
-                        thumbnails[urljoin(base_url, source)] = urljoin(base_url, video["poster"])
-            destination = root
-            if self.options.separate_posts and not self.options.flat:
-                destination = root / sanitize_name(post.label)
-
-            for match, resolved in self._resolve_matches(matches, post.spoilers):
+        def jobs():
+            nonlocal posts_with_links
+            for post,matches in parsed_matches:
                 if not self._wait_until_runnable():
                     break
-                self.live_manager.update_log(
-                    event="Resolved",
-                    details=(
-                        f"[{match.name}] {match.url} -> "
-                        f"{len(resolved)} file(s)"
-                    ),
-                    verbose_only=True,
-                )
-                if not resolved:
-                    unresolved_hosts += 1
+                if not matches:
+                    continue
 
-                for media in resolved:
-                    if media.warning:
-                        self.live_manager.update_log(event="Aviso de qualidade", details=media.warning)
-                    media.post_label = post.label
-                    media.origin_url = match.url
-                    if len(resolved) == 1 and not media.thumbnail_url:
-                        media.thumbnail_url = thumbnails.get(match.url)
-                    if self.options.flat:
-                        media.subfolder = ""
-                    key = media.state_key
-                    if key in seen:
-                        self.live_manager.update_log(
-                            event="Duplicate",
-                            details=f"Already queued: {key}",
-                            verbose_only=True,
-                        )
-                        continue
-                    seen.add(key)
+                posts_with_links += 1
+                # Associate each thumbnail only with its own link, not an album
+                # or an unrelated image elsewhere in the post.
+                thumbnails = {}
+                base_url = getattr(self, "thread_url", "")
+                post_soup = BeautifulSoup(post.html_content, "html.parser")
+                for anchor in post_soup.select("a[href]"):
+                    image = anchor.select_one("img")
+                    if image:
+                        src = image.get("data-src") or image.get("src")
+                        if src:
+                            thumbnails[urljoin(base_url, anchor["href"])] = urljoin(base_url, src)
+                for video in post_soup.select("video[poster]"):
+                    sources = [video.get("src")] + [node.get("src") for node in video.select("source[src]")]
+                    for source in sources:
+                        if source and video.get("poster"):
+                            thumbnails[urljoin(base_url, source)] = urljoin(base_url, video["poster"])
+                destination = root
+                if self.options.separate_posts and not self.options.flat:
+                    destination = root / sanitize_name(post.label)
 
-                    if media.resolver is None and not self._passes_filters(
-                        media.filename or media.url,
-                    ):
-                        self.live_manager.update_log(
-                            event="Filtered",
-                            details=f"Excluded by --ignore/--include: {media.filename or key}",
-                            verbose_only=True,
-                        )
-                        continue
+                for match in matches:
+                    yield match, post.spoilers, (post, thumbnails, destination)
 
+        for context, match, resolved in self._resolve_jobs(jobs()):
+            post, thumbnails, destination = context
+            if not self._wait_until_runnable():
+                break
+            self.live_manager.update_log(
+                event="Resolved",
+                details=(
+                    f"[{match.name}] {match.url} -> "
+                    f"{len(resolved)} file(s)"
+                ),
+                verbose_only=True,
+            )
+            self.coverage.resolved(post, match.url, resolved)
+            if not resolved:
+                unresolved_hosts += 1
+
+            for media in resolved:
+                if media.warning:
+                    self.live_manager.update_log(event="Aviso de qualidade", details=media.warning)
+                media.post_label = post.label
+                media.origin_url = match.url
+                if len(resolved) == 1 and not media.thumbnail_url:
+                    media.thumbnail_url = thumbnails.get(match.url)
+                if self.options.flat:
+                    media.subfolder = ""
+                key = media.state_key
+                if key in seen:
                     self.live_manager.update_log(
-                        event="Queued",
-                        details=f"{media.filename or key} <- {media.url}",
+                        event="Duplicate",
+                        details=f"Already queued: {key}",
                         verbose_only=True,
                     )
-                    plan.append((media, destination))
+                    continue
+                seen.add(key)
 
-        self._warn_if_session_looks_stale(
-            posts=len(selected),
-            posts_with_links=posts_with_links,
-            unresolved_hosts=unresolved_hosts,
-            planned=len(plan),
-        )
+                if media.resolver is None and not self._passes_filters(
+                    media.filename or media.url,
+                ):
+                    self.coverage.status(key, "filtered")
+                    self.live_manager.update_log(
+                        event="Filtered",
+                        details=f"Excluded by --ignore/--include: {media.filename or key}",
+                        verbose_only=True,
+                    )
+                    continue
+
+                self.live_manager.update_log(
+                    event="Queued",
+                    details=f"{media.filename or key} <- {media.url}",
+                    verbose_only=True,
+                )
+                plan.append((media, destination))
+
+            if self.on_prepared and plan:
+                self._publish_scan(root)
+
+        self.scan_stats["files"] = len(plan)
+        warning = self._scan_warning
+        warning["posts"] += len(selected)
+        warning["posts_with_links"] += posts_with_links
+        warning["unresolved_hosts"] += unresolved_hosts
         return plan
 
     def _resolve_matches(self, matches, passwords):
-        """Resolve two links at a time with separate sessions, in source order."""
-        if not hasattr(self.client, "fork"):
-            for match in matches:
-                if not self._wait_until_runnable():
-                    break
-                yield match, resolve(match.url, self.client, passwords=passwords)
-            return
-        local = threading.local()
-        clients = []
-        lock = threading.Lock()
+        for _context, match, resolved in self._resolve_jobs(
+                (match, passwords, None) for match in matches):
+            yield match, resolved
 
-        def resolve_one(match):
-            if not self._wait_until_runnable():
-                return []
-            if not hasattr(local, "client"):
-                local.client = self.client.fork()
-                with lock:
-                    clients.append(local.client)
-            return resolve(match.url, local.client, passwords=passwords)
+    def _resolve_jobs(self, jobs):
+        """Bounded continuous resolver queue, preserving the source order.
+
+        Workers have separate sessions. Successful results are reused only in
+        this scan and with the same passwords. Copy records before annotating
+        them with a post, destination or thumbnail.
+        """
+        cache = getattr(self, "_scan_cache", {})
+        pending = deque()
+        jobs = iter(jobs)
+        shared = getattr(self, '_resolver_workers', None)
+        runtime = shared or _ResolverWorkers(self)
+        workers = runtime.workers
+        pool = runtime.executor
+        exhausted = False
+
+        def resolve_one(match, passwords):
+            return runtime.resolve(match, passwords)
 
         try:
-            with ThreadPoolExecutor(max_workers=2) as pool:
-                for offset in range(0, len(matches), 2):
-                    batch = matches[offset:offset + 2]
-                    futures = [pool.submit(resolve_one, match) for match in batch]
-                    for match, future in zip(batch, futures):
-                        yield match, future.result()
+            while pending or not exhausted:
+                while not exhausted and len(pending) < workers * 2:
+                    if self._cancelled():
+                        return
+                    try:
+                        match, passwords, context = next(jobs)
+                    except StopIteration:
+                        exhausted = True
+                        break
+                    key = (match.url, tuple(passwords or ()))
+                    future = cache.get(key)
+                    # A temporary host failure may succeed in a later post.
+                    if future is not None and future.done() and not future.result():
+                        future = None
+                    self.scan_stats["links"] = self.scan_stats.get("links", 0) + 1
+                    reused = future is not None
+                    if future is None:
+                        future = pool.submit(resolve_one, match, passwords)
+                        cache[key] = future
+                        self.scan_stats["queries"] = self.scan_stats.get("queries", 0) + 1
+                    else:
+                        self.scan_stats["reused"] = self.scan_stats.get("reused", 0) + 1
+                    pending.append((context, match, passwords, future, key, reused))
+                if not pending:
+                    continue
+                context, match, passwords, future, key, reused = pending.popleft()
+                while not future.done():
+                    if self._cancelled():
+                        return
+                    wait([future], timeout=0.1)
+                    if getattr(self,'_scan_root',None) is not None:
+                        self._publish_scan(self._scan_root)
+                if not self._wait_until_runnable():
+                    return
+                result = future.result()
+                if reused and not result:
+                    # Only successful resolutions may be reused. An earlier
+                    # duplicate may have failed temporarily while in flight.
+                    result = pool.submit(resolve_one, match, passwords).result()
+                    self.scan_stats["queries"] += 1
+                    self.scan_stats["reused"] -= 1
+                resolved = [replace(media, headers=dict(media.headers) if media.headers else media.headers)
+                            for media in result]
+                self.scan_stats['links_done'] = self.scan_stats.get('links_done',0) + 1
+                self.scan_stats['page_links_done'] = self.scan_stats.get('page_links_done',0) + 1
+                self.scan_stats['activity_at'] = time.monotonic()
+                yield context, match, resolved
         finally:
-            for client in clients:
-                client.close()
+            if shared is None:
+                runtime.close()
 
     def _warn_if_session_looks_stale(
         self,
@@ -517,6 +789,8 @@ class ThreadDownloader:
         state: dict,
         root: Path,
     ) -> bool:
+        if not hasattr(self, "coverage"):
+            self.coverage = Coverage()
         had_failure = False
         workers = max(1, self.options.workers)
         saved_results = 0
@@ -541,8 +815,11 @@ class ThreadDownloader:
                 return None
 
             state_key = media.state_key
+            if isinstance(self.downloader, MediaDownloader):
+                self.downloader.coverage_keys[index] = state_key
             cached = state.get(state_key)
             if self._cached_file_is_complete(cached, root) and not self.options.dry_run:
+                self.coverage.status(state_key, "existing")
                 self.live_manager.update_summary(
                     TaskResult.SKIPPED,
                     SkipReason.ALREADY_DOWNLOADED,
@@ -607,6 +884,7 @@ class ThreadDownloader:
                     if current.resolver and not self._passes_filters(
                         current.filename or current.url,
                     ):
+                        self.coverage.status(state_key, "filtered")
                         return None
                     track_transfer = getattr(self.live_manager, "item_transfer", None)
                     began = time.monotonic()
@@ -675,6 +953,10 @@ class ThreadDownloader:
                 outcome = DownloadOutcome(
                     TaskResult.FAILED, FailReason.WRITE_ERROR, message=str(error),
                 )
+            audit_status = ('completed' if outcome.result is TaskResult.COMPLETED else
+                            'existing' if outcome.reason is SkipReason.ALREADY_DOWNLOADED else
+                            'skipped' if outcome.result is TaskResult.SKIPPED else 'failed')
+            self.coverage.status(media.state_key, audit_status, outcome.message)
             timing = notify(index, outcome) if notify else None
             return outcome, effective_media, timing
 

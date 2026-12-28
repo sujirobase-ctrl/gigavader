@@ -243,6 +243,12 @@ class MediaDownloader:
         identity = hashlib.sha256(repr((target.name, key, etag, size)).encode()).hexdigest()[:32]
         return target.with_name(f".buidl-{identity}")
 
+    def _coverage_get(self, media, index, *args, **kwargs):
+        coverage = vars(self).get('coverage')
+        if coverage is not None:
+            coverage.request(self.coverage_keys.get(index, media.state_key))
+        return self.client.get(*args, **kwargs)
+
     # Private helpers
     def _attempt(
         self,
@@ -259,7 +265,12 @@ class MediaDownloader:
         # go straight to the chunked path (it fetches content-type-free ranges
         # and is resilient to mid-file drops). Otherwise we fall through to the
         # single-stream path below, which opens a full GET.
-        if self.num_connections > 1:
+        # Still images use a single streaming GET. A HEAD per thumbnail-sized
+        # file costs another network round trip without helping the transfer.
+        # Videos, archives and unknown names keep range probing/chunked resume.
+        image_suffix = Path(media.filename or urlparse(media.url).path).suffix.casefold()
+        still_image = image_suffix in ('.jpg', '.jpeg', '.png', '.webp', '.avif', '.bmp')
+        if self.num_connections > 1 and not still_image:
             supports_range, content_length, etag = detect_range_support(media.url, headers, self.client.head)
             if etag and should_use_parallel_download(
                 content_length, self.num_connections, supports_range=supports_range,
@@ -283,7 +294,7 @@ class MediaDownloader:
                         rate_limiter=self.rate_limiter,
                         cancel_event=self.cancel_event,
                         etag=etag,
-                        get=self.client.get,
+                        get=lambda *args, **kwargs: self._coverage_get(media, task_index, *args, **kwargs),
                         on_bytes=(lambda amount: count_bytes(task_index, amount)) if count_bytes else None,
                     ),
                     work_path=work_path,
@@ -296,7 +307,7 @@ class MediaDownloader:
         if self._cancelled():
             return DownloadOutcome(TaskResult.FAILED, FailReason.NETWORK_ERROR, message="Download cancelado; partes preservadas")
 
-        with self.client.get(
+        with self._coverage_get(media, task_index,
             media.url,
             headers=headers,
             stream=True,
@@ -340,7 +351,7 @@ class MediaDownloader:
             temp_path = work_path.with_suffix(".part")
             resume_pos = temp_path.stat().st_size if etag and temp_path.is_file() else 0
             if 0 < resume_pos < length:
-                with self.client.get(
+                with self._coverage_get(media, task_index,
                     media.url,
                     headers={**headers, "Range": f"bytes={resume_pos}-", "If-Range": etag},
                     stream=True,

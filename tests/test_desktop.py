@@ -4,12 +4,13 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from src.desktop import DesktopController
 from src.downloaders.media_downloader import MediaDownloader
-from src.downloaders import PreparedThread
+from src.downloaders import PreparedThread, ThreadOptions
 from src.resolvers import ResolvedMedia
 
 
@@ -243,6 +244,42 @@ def test_bunkr_reuse_checks_identity_and_destination(tmp_path, server, monkeypat
         assert sorted(row['status'] for row in c.rows.values()) == (['ok', 'skip'] if reuse else ['ok', 'ok'])
 
 
+@pytest.mark.parametrize("preview", [True, False])
+def test_recover_unfinished_scan_preserves_task_and_options(tmp_path, server, preview):
+    base, handler = server
+    handler.fail = False
+    state = tmp_path / "state"
+    original = DesktopController(state)
+    config = dict(options(base, tmp_path), workers=2, max_pages=2, all_pages=False,
+                  exclude="ignored.example", rate=1.5, flat=True)
+    saved = original._options(config)
+    saved.clean_part = True
+    original.recovery.begin(config["url"], None, saved, preview)
+    path = original.recovery.path
+
+    resumed = DesktopController(state)
+    resumed.settings.update(dry_run=True, recovery=False, workers=8, max_pages=7,
+                            include="unrelated.example", theme="light")
+    result = resumed.recover(path.name)
+    assert result["scanning"] and result["download"] == (not preview)
+    assert result["settings"]["theme"] == "light"
+    assert result["settings"]["rate"] == 1.5
+    finish(resumed)
+    assert resumed.options.clean_part and resumed.options.cancel_event is resumed.cancel
+    assert resumed.options.workers == 2 and resumed.options.max_pages == 2
+    assert not resumed.options.all_pages and resumed.options.flat
+    assert resumed.options.ignore == ["ignored.example"] and not resumed.options.include
+    assert not resumed.options.dry_run and resumed.settings["recovery"]
+    if preview:
+        assert not handler.downloads
+        assert [(d["_path"], d["phase"]) for d in resumed.recovery.pending()] == [(str(path), "selection")]
+        resumed.download([0])
+        finish(resumed)
+    else:
+        assert len(list((tmp_path / "output").rglob("*.zip"))) == 2
+    assert not resumed.recovery.pending()
+
+
 def test_selection_and_recovery(tmp_path, server):
     base, handler = server
     c = DesktopController(tmp_path/'state')
@@ -300,6 +337,18 @@ def test_large_catalog_bounded_updates_and_redacted_report(tmp_path):
     assert 'SECRET' not in c.report() and 'host/' not in c.report() and 'Private' not in c.report()
 
 
+def test_scan_progress_is_exposed_in_poll(tmp_path):
+    c = DesktopController(tmp_path / 'state', default_destination=tmp_path / 'out')
+    c._scan_update(PreparedThread('Tópico QA',tmp_path,[],0), False,
+                   dict(pages=1, pages_total=3, page=1, page_last=3, files=5, complete=False))
+    c.state = 'scanning'
+    scan = c.poll()['scan']
+    assert scan['title'] == 'Tópico QA' and scan['pages'] == 1 and scan['pages_total'] == 3
+    assert scan['page_last'] == 3 and scan['files'] == 5
+    c.state = 'gallery'
+    assert c.poll()['scan'] == {}
+
+
 @pytest.mark.parametrize('value', [-1, 0, 1.5, float('nan'), 100000])
 def test_invalid_workers_rejected(tmp_path, value):
     c = DesktopController(tmp_path)
@@ -349,6 +398,38 @@ def test_api_exposes_no_runtime_objects(tmp_path):
     api = DesktopAPI(DesktopController(tmp_path))
     assert all(callable(getattr(api, name)) for name in dir(api) if not name.startswith('_'))
     assert not hasattr(api, 'window') and not hasattr(api, 'recovery')
+
+def test_clear_history_preserves_downloads_pending_and_persistence(tmp_path):
+    c=DesktopController(tmp_path/'state')
+    root=tmp_path/'downloads';root.mkdir();media=root/'keep.zip';media.write_bytes(DATA)
+    c.history=[dict(title='Previous task',path=str(root))]
+    c.recovery.begin('https://example.invalid/thread',None,ThreadOptions(download_path=str(root)),True)
+    pending=c.recovery.path.read_bytes()
+    c._prepared(PreparedThread('Current task',root,[(ResolvedMedia('https://example.invalid/keep.zip','keep.zip'),root)],1))
+    assert c.clear_history()
+    assert c.history==[] and DesktopController(tmp_path/'state').history==[]
+    assert media.read_bytes()==DATA and c.recovery.path.read_bytes()==pending
+    assert len(c.rows)==1 and c.prepared.title=='Current task'
+
+
+def test_poll_reports_live_scan_estimate_unknown_total_and_server_wait(tmp_path,monkeypatch):
+    import src.desktop as desktop
+    c=DesktopController(tmp_path/'state')
+    stats=dict(started_at=100,activity_at=119,pages=7,pages_done=6,pages_total=12,
+               page=7,page_last=12,page_links_done=4,page_links_total=8,links_done=52,links_total=56)
+    monkeypatch.setattr(desktop.time,'monotonic',lambda:120)
+    c.state='scanning';c._scan_update(PreparedThread('Local QA',tmp_path,[],0),False,stats)
+    value=c.poll()
+    assert value['scan']['page']==7 and value['scan']['page_last']==12
+    assert value['scan_progress']['eta_seconds']==17 and value['scan_progress']['percent']==54
+    monkeypatch.setattr(desktop.time,'monotonic',lambda:140)
+    assert c.poll()['scan_progress']['quiet_seconds']==21
+    assert c.poll()['scan_progress']['eta_seconds'] is None
+    c._scan_update(None,False,dict(stats,pages_total=0,page_last=0))
+    assert c.poll()['scan_progress']['total_confirmed'] is False
+    assert c.poll()['scan_progress']['percent'] is None
+    c.state='done'
+    assert c.poll()['scan_progress']=={}
 
 
 def test_simulation_preserves_previous_pending_task(tmp_path, server):

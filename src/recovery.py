@@ -19,6 +19,28 @@ def recovery_directory():
     return Path(override) if override else Path(os.environ.get("LOCALAPPDATA", Path.home() / ".local" / "share")) / "BUIDL" / "recovery"
 
 
+def restore_options(document, cancel_event=None, pause_event=None):
+    """Restore engine fields with fresh runtime events and defaults for older snapshots."""
+    allowed = {f.name for f in fields(ThreadOptions)} - {"cancel_event", "pause_event"}
+    saved = {k: v for k, v in document["options"].items() if k in allowed}
+    return ThreadOptions(**saved, cancel_event=cancel_event, pause_event=pause_event)
+
+
+def recovery_settings(document):
+    """Translate saved engine options into the fields used by both desktop UIs."""
+    options = vars(restore_options(document))
+    return dict(
+        url=document["url"], cookies=document.get("cookies_file") or "",
+        destination=options.get("download_path") or options.get("custom_path") or "",
+        workers=options["workers"], connections=options["connections"],
+        retries=options["max_retries"], max_pages=options["max_pages"],
+        delay=options["delay"], rate=(options.get("rate_limit") or 0) / (1024 * 1024),
+        include=",".join(options["include"]), exclude=",".join(options["ignore"]),
+        all_pages=options["all_pages"], separate_posts=options["separate_posts"],
+        flat=options["flat"], dry_run=options["dry_run"], recovery=True,
+    )
+
+
 class RecoveryStore:
     def __init__(self, directory=None):
         self.directory = Path(directory) if directory else recovery_directory()

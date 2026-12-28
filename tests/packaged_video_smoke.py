@@ -31,7 +31,13 @@ def run(executable):
     executable = executable.resolve(strict=True)
     archive = CArchiveReader(str(executable))
     pyz = archive.open_embedded_archive("PYZ.pyz")
-    assert "src.video_preview" in pyz.toc and "src.video_preview_gui" in pyz.toc
+    assert "src.video_preview" in pyz.toc
+    # The WebView2 desktop build plays previews in JS. Only the Tk build uses video_preview_gui.
+    assets = {name.replace("\\", "/") for name in archive.toc}
+    if "desktop_ui/app.js" in assets:
+        assert "src.desktop" in pyz.toc and "desktop_ui/template.html" in assets
+    else:
+        assert "src.video_preview_gui" in pyz.toc
     with TemporaryDirectory(prefix="packaged-video-", dir=executable.parent.parent / "build") as folder:
         bundle = Path(folder)
 

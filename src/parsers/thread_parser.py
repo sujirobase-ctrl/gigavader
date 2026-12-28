@@ -67,15 +67,59 @@ class ThreadParser:
 
     def page_number(self) -> int:
         """Current page number, parsed from the URL."""
-        match = re.search(r"/page-(\d+)", self.url)
-        return int(match.group(1)) if match else 1
+        match = re.search(r"(?:/page-(\d+)|[?&]page=(\d+))", self.url)
+        return int(match.group(1) or match.group(2)) if match else 1
 
     def next_page_url(self) -> str | None:
         """Absolute URL of the next page, if the pagination shows one."""
-        node = self.soup.select_one("a.pageNav-jump--next")
+        node = self.soup.select_one('a.pageNav-jump--next, a[rel~="next"], link[rel~="next"]')
         if node is None or not node.get("href"):
             return None
         return urljoin(self.url, node["href"])
+
+    def last_page_number(self) -> int:
+        """Highest page number advertised by XenForo pagination.
+
+        Returns the current URL page when the thread has a single page, or the
+        last jump / numbered page link when the pagination is present.
+        """
+        pages = [self.page_number()]
+
+        def remember(node: Tag) -> None:
+            href = node.get("href") or ""
+            match = re.search(r"(?:/page-(\d+)|[?&]page=(\d+))", href)
+            if match:
+                pages.append(int(match.group(1) or match.group(2)))
+            text = node.get_text(strip=True)
+            if re.fullmatch(r"[\d.,]+", text):
+                digits = re.sub(r"\D", "", text)
+                if digits:
+                    pages.append(int(digits))
+
+        for node in self.soup.select("a.pageNav-jump--last, .pageNav-jump--last"):
+            remember(node)
+        for node in self.soup.select(".pageNav-page, .pageNav-page a"):
+            remember(node)
+        for node in self.soup.select(".pageNav a[href*='page-'], .pageNav a[href*='page=']"):
+            # A bare "next" link only points to the following page, not to
+            # the end of the thread; it must not shorten the advertised total.
+            if "pageNav-jump--next" not in (node.get("class") or []):
+                remember(node)
+        return max(pages)
+
+    def confirmed_last_page(self) -> int | None:
+        """Explicit last-page metadata; numbered windows alone are lower bounds."""
+        pages = []
+        for node in self.soup.select('.pageNav-jump--last, a[rel~="last"], link[rel~="last"]'):
+            for candidate in [node, *node.select('a[href]')]:
+                match = re.search(r'(?:/page-(\d+)|[?&]page=(\d+))', candidate.get('href') or '')
+                if match: pages.append(int(match.group(1) or match.group(2)))
+                text = candidate.get_text(strip=True)
+                if text.isdecimal(): pages.append(int(text))
+        for node in self.soup.select('.pageNavSimple-el--current'):
+            match = re.search(r'\d+\s*(?:of|de|/)\s*(\d+)', node.get_text(' ',strip=True), re.I)
+            if match: pages.append(int(match.group(1)))
+        return max(pages) if pages else None
 
     def parse_posts(self) -> list[ParsedPost]:
         """Return every post article present on the page."""

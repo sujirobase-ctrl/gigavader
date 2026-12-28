@@ -28,6 +28,18 @@ def wait(engine):
     assert not engine.busy
     return json.loads(engine.snapshot())
 
+def test_clear_history_preserves_downloads_and_pending_sessions(tmp_path):
+    engine=mobile.Engine(str(tmp_path/'private'),str(tmp_path/'downloads'))
+    media=tmp_path/'downloads'/'keep.jpg';media.write_bytes(b'keep fixture data')
+    engine.history=[dict(title='Previous task',state='done',time=1)]
+    engine.recovery.begin('https://example.invalid/thread',None,engine._options({}),True)
+    pending=engine.recovery.path.read_bytes()
+    assert engine.clear_history()
+    assert json.loads(engine.history_json())==[]
+    assert json.loads(mobile.Engine(str(tmp_path/'private'),str(tmp_path/'downloads')).history_json())==[]
+    assert media.read_bytes()==b'keep fixture data'
+    assert engine.recovery.path.read_bytes()==pending
+
 
 @pytest.fixture
 def server():
@@ -89,6 +101,59 @@ def test_mobile_selection_cache_failures_and_resume(tmp_path, server):
     assert wait(engine)["queue_id"] == 2
     with pytest.raises(ValueError):
         engine.download(1, "[0]")
+
+
+def test_mobile_scan_reports_page_progress_and_end(tmp_path):
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *_args):
+            pass
+
+        def do_GET(self):
+            base = f"http://127.0.0.1:{self.server.server_port}"
+            if self.path == "/threads/scan":
+                body = (f'<h1 class="p-title-value">Scan QA</h1>'
+                        f'<a class="pageNav-jump pageNav-jump--last" href="/threads/scan/page-2">2</a>'
+                        f'<a class="pageNav-jump--next" href="/threads/scan/page-2">Next</a>'
+                        f'<article class="message"><div class="message-body"><a href="{base}/one.jpg">One</a></div></article>').encode()
+                content_type = "text/html"
+            elif self.path == "/threads/scan/page-2":
+                time.sleep(1.4)
+                body = (f'<h1 class="p-title-value">Scan QA</h1><article class="message"><div class="message-body">'
+                        f'<a href="{base}/two.jpg">Two</a></div></article>').encode()
+                content_type = "text/html"
+            else:
+                body, content_type = b"image bytes", "image/jpeg"
+            self.send_response(200)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    http = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    Thread(target=http.serve_forever, daemon=True).start()
+    try:
+        engine = mobile.Engine(str(tmp_path / "private"), str(tmp_path / "downloads"))
+        engine.scan(json.dumps({"url": f"http://127.0.0.1:{http.server_port}/threads/scan", "workers": 1}))
+        seen = None
+        deadline = time.monotonic() + 6
+        while time.monotonic() < deadline:
+            snap = json.loads(engine.snapshot())
+            if snap["state"] == "scanning" and "Página 1 de 2" in snap["message"] and "1 arquivo encontrado" in snap["message"]:
+                seen = snap
+                break
+            time.sleep(0.03)
+        assert seen is not None, "page progress message was not observed while scanning"
+        assert seen["message"] == "Página 1 de 2 · 1 arquivo encontrado"
+        assert seen["scan_stats"]["pages_total"] == 2 and seen["scan_stats"]["page_last"] == 2
+        assert seen["scan_stats"]["page"] == 1
+        final = wait(engine)
+        assert final["state"] == "ready" and final["message"].startswith("2 arquivos encontrados")
+        assert final["scan_stats"]["pages"] == final["scan_stats"]["pages_total"] == 2
+        assert final["scan_stats"]["page"] == final["scan_stats"]["page_last"] == 2
+        assert [row["name"] for row in json.loads(engine.items())] == ["one.jpg", "two.jpg"]
+    finally:
+        http.shutdown()
+        http.server_close()
 
 
 def test_mobile_145_recovery_selection_history_and_retry(tmp_path, server):
@@ -431,3 +496,46 @@ def test_destination_metadata_failure_rolls_back_new_document_only(tmp_path, ser
     engine.download(1, "[0]")
     assert wait(engine)["completed"] == 1
     assert requests.count("/one.jpg") == 1
+
+def test_mobile_scan_publishes_partial_without_caching_incomplete_queue(tmp_path, server, monkeypatch):
+    import threading
+    from src.downloaders import thread_downloader as scanning
+    base, _requests = server
+    engine = mobile.Engine(str(tmp_path / "partial-private"), str(tmp_path / "partial-downloads"))
+    release = threading.Event()
+    entered = threading.Event()
+    original = scanning.resolve
+
+    def resolve(url, client, passwords=None):
+        if url.endswith("/bad.zip"):
+            entered.set()
+            assert release.wait(4)
+        return original(url, client, passwords=passwords)
+
+    monkeypatch.setattr(scanning, "resolve", resolve)
+    settings = json.dumps({"url": base + "/threads/1"})
+    try:
+        engine.scan(settings)
+        assert entered.wait(2)
+        deadline = time.monotonic() + 2
+        while not json.loads(engine.snapshot())["count"] and time.monotonic() < deadline:
+            time.sleep(.01)
+        snapshot = json.loads(engine.snapshot())
+        assert snapshot["busy"] and 0 < snapshot["count"] < 3
+        assert json.loads(engine.items())
+        with pytest.raises(ValueError, match="análise"):
+            engine.download(snapshot["queue_id"], "[0]")
+        # A restart must finish scanning instead of treating this prefix as complete.
+        document = engine.recovery.pending()[0]
+        assert not document.get("prepared")
+        engine.cancel()
+    finally:
+        release.set()
+    assert wait(engine)["state"] == "cancelled"
+    with pytest.raises(ValueError, match="análise"):
+        engine.download(snapshot["queue_id"], "[0]")
+    engine.scan(settings)
+    final = wait(engine)
+    assert final["state"] == "ready" and final["count"] == 3
+    assert final["scan_count"] == 1 and final["queue_id"] == 2
+    assert len(engine.recovery.restore_prepared(engine.recovery.pending()[0]).plan) == 3

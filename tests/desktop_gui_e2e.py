@@ -35,7 +35,7 @@ from http.server import ThreadingHTTPServer
 
 
 def main():
-    evidence = ROOT.parent/'Documentacao'
+    evidence = ROOT/'dist'/'QA-Desktop-Dark-Purple'
     workspace = Path(tempfile.mkdtemp(prefix='buidl-desktop-qa-'))
     controller = DesktopController(workspace/'state')
     server = ThreadingHTTPServer(('127.0.0.1', 8876), Handler)
@@ -61,6 +61,20 @@ def main():
         def check(label, condition):
             assert condition, label
             checks.append(label); print('PASS',label,flush=True)
+        def capture(name):
+            js("$('#toast').style.display='none'")
+            # Capture the actual WebView2 rendering, without screen cropping.
+            from System import Func, Object
+            from System.IO import MemoryStream
+            from Microsoft.Web.WebView2.Core import CoreWebView2CapturePreviewImageFormat
+            stream = MemoryStream()
+            task = window.native.webview.Invoke(Func[Object](lambda:
+                window.native.webview.CoreWebView2.CapturePreviewAsync(
+                    CoreWebView2CapturePreviewImageFormat.Png, stream)))
+            task.GetAwaiter().GetResult()
+            evidence.mkdir(parents=True, exist_ok=True)
+            (evidence/(name+'.png')).write_bytes(bytes(stream.ToArray()))
+            stream.Dispose()
         try:
             wait("typeof api !== 'undefined' && !!api")
             check('WebView2 e ponte Python carregados',True)
@@ -103,6 +117,8 @@ def main():
             for name in ('photo1.jpg','photo2.jpg','photo3.jpg'):
                 check('Hash '+name,hashlib.sha256(next((workspace/'downloads').rglob(name)).read_bytes()).digest()==hashlib.sha256(DATA['/'+name][0]).digest())
             js("S.pick=false;tab('novo');$('#an').click()")
+            wait("S.state==='scanning'")
+            check('Nova análise limpa imediatamente o 100% da tarefa anterior',js("$('#active-pct').textContent!=='100%'"))
             wait("S.state==='partial'")
             check('Baixar tudo inicia automaticamente e apresenta falha real',any(r['status']=='fail' for r in controller.rows.values()))
             js("$('#bf').click()")
@@ -118,6 +134,57 @@ def main():
             wait("!!$('#timing-list tbody tr')")
             check('Diagnóstico mostra conclusão, duração e vazão',js(
                 "$('#timing-list').textContent.includes('photo1.jpg') && $('#timing-list').textContent.includes('Vazão')"))
+            js("tab('home');$('#adv').click()")
+            check('Opções avançadas expandem com estado acessível',js("!$('#pa').hidden && $('#adv').getAttribute('aria-expanded')==='true'"))
+            js("$('#adv').click();$('#settings-nav').click()")
+            check('Menu de configurações abre acesso, destino e aparência',js("!$('#t-settings').hidden && !!$('#ck-login') && !!$('#dst')"))
+            js("$('#th').click()")
+            wait("document.documentElement.dataset.theme==='light'")
+            deadline = time.monotonic()+5
+            while DesktopController(workspace/'state').settings.get('theme')!='light' and time.monotonic()<deadline: time.sleep(.05)
+            check('Tema claro persiste sem iniciar análise',DesktopController(workspace/'state').settings.get('theme')=='light')
+            capture('configuracoes-claro')
+            js("$('#th').click();tab('gallery');$('#sq').value='';$('#sq').dispatchEvent(new Event('input'));$('#view-list').click()")
+            check('Lista revela nomes e servidores',js("$('#gal').classList.contains('list') && getComputedStyle($('#gal .tile-meta')).display!=='none'"))
+            capture('galeria-lista')
+            js("$('#view-grid').click();$('#filter-toggle').click()")
+            check('Filtros revelam servidor e tipos adicionais',js("!$('#filter-panel').hidden && $('#filter-toggle').getAttribute('aria-expanded')==='true'"))
+            js("$('#extra-type').value='vid';$('#extra-type').dispatchEvent(new Event('change'))")
+            check('Filtro adicional de vídeo funciona',js("filtered().length===2 && filtered().every(f=>f.type==='vid')"))
+            js("$('#extra-type').value='*';$('#extra-type').dispatchEvent(new Event('change'));$('#filter-toggle').click()")
+            # Visual fixture: real locally served media, repeated to exercise pagination.
+            from src.downloaders import PreparedThread
+            from src.resolvers import ResolvedMedia
+            visual_root=workspace/'visual'
+            controller._prepared(PreparedThread('Galeria de teste visual',visual_root,
+                [(ResolvedMedia(f'http://127.0.0.1:8876/photo{i%3+1}.jpg',f'foto-{i+1}.jpg'),visual_root) for i in range(31)],3))
+            wait('S.items.length===31')
+            js("tab('gallery');S.sel=new Set([0,1]);renderGallery()")
+            wait("document.querySelectorAll('#gal img').length===15")
+            check('Galeria pagina quinze arquivos sem perder seleção',js("document.querySelectorAll('#gal [data-id]').length===15 && $('#pgi').textContent==='1 de 3' && S.sel.size===2"))
+            js("$('#pv2').click();$('#gal .ck').click();$('#pv1').click()")
+            check('Seleção preservada ao trocar páginas',js("S.sel.size===3 && S.sel.has(0) && S.sel.has(15) && document.querySelectorAll('#gal .th.s').length===2"))
+            js("$('#sq').value='foto-31';$('#sq').dispatchEvent(new Event('input'));$('#dv').click()")
+            check('Limpar seleção remove também arquivos fora do filtro',js('S.sel.size===0'))
+            js("$('#sq').value='';$('#sq').dispatchEvent(new Event('input'));S.sel=new Set([0,1]);renderGallery()")
+            def layout(label):
+                check(label,js("""(()=>{const footer=$('#selection-footer').getBoundingClientRect(),button=$('#enq').getBoundingClientRect(),pane=$('.gallery-scroll').getBoundingClientRect();return document.documentElement.scrollWidth<=innerWidth+1 && footer.bottom<=innerHeight+1 && button.right<=innerWidth+1 && button.top>=0 && pane.height>50})()"""))
+            window.resize(1440,900);time.sleep(.5)
+            layout('Galeria 1440×900 mantém ações visíveis e sem rolagem horizontal')
+            capture('galeria-1440')
+            js("tab('home')");time.sleep(.2);capture('inicio-1440')
+            js("tab('gallery')");window.resize(850,620);time.sleep(.5)
+            layout('Galeria 850×620 mantém rodapé e área de mídia acessíveis')
+            capture('galeria-850')
+            for zoom in (1.25,2):
+                from System import Action
+                window.native.webview.Invoke(Action(lambda: setattr(window.native.webview,'ZoomFactor',zoom)))
+                time.sleep(.4)
+                layout(f'Galeria com zoom {zoom*100:.0f}% mantém ações e conteúdo acessíveis')
+                check(f'Marca lateral cabe no menu com zoom {zoom*100:.0f}%',js("$('.brand-mark').getBoundingClientRect().right<=$('.sb').getBoundingClientRect().right"))
+                capture('galeria-zoom-'+str(int(zoom*100)))
+            window.native.webview.Invoke(Action(lambda: setattr(window.native.webview,'ZoomFactor',1.0)))
+            window.resize(1180,820)
             # A large prepared queue uses the same controller and real DOM, with synthetic metadata only.
             from src.downloaders import PreparedThread
             from src.resolvers import ResolvedMedia
@@ -138,10 +205,20 @@ def main():
             wait("$('#qb [data-row]')?.dataset.row==='2'")
             check('Arquivos finalizados saem e dão lugar aos próximos',js("document.querySelectorAll('#qb .it').length===50 && !!$('#qb [data-row=\"51\"]')"))
             check('Histórico persiste após reiniciar controlador',len(DesktopController(workspace/'state').history)>=3)
+            saved_media={str(p):hashlib.sha256(p.read_bytes()).hexdigest() for p in (workspace/'downloads').rglob('*') if p.is_file()}
+            pending_files={str(p):p.read_bytes() for p in controller.recovery.directory.glob('*.json')}
+            js("tab('hist');$('#clear-history').click()")
+            check('Limpeza do histórico exige confirmação',js("!$('#clear-history-modal').hidden && S.history.length>=3"))
+            js("$('#clear-history-cancel').click()")
+            check('Cancelar limpeza preserva os registros',js("$('#clear-history-modal').hidden && S.history.length>=3"))
+            js("$('#clear-history').click();$('#clear-history-confirm').click()")
+            wait("$('#clear-history-modal').hidden && S.history.length===0")
+            check('Limpeza persiste após reiniciar e atualiza Recentes',DesktopController(workspace/'state').history==[] and js("$('#recent-grid').textContent.includes('aparecerão aqui') && $('#clear-history').disabled"))
+            check('Limpeza mantém downloads e retomadas intactos',all(Path(p).is_file() and hashlib.sha256(Path(p).read_bytes()).hexdigest()==h for p,h in saved_media.items()) and all(Path(p).read_bytes()==data for p,data in pending_files.items()))
         except Exception:
             errors.append(traceback.format_exc());print(errors[-1],flush=True)
         finally:
-            evidence.mkdir(exist_ok=True)
+            evidence.mkdir(parents=True,exist_ok=True)
             (evidence/('Teste-GUI-Empacotado.json' if archive else 'Teste-GUI.json')).write_text(json.dumps({'checks':checks,'errors':errors,'workspace':str(workspace)},ensure_ascii=False,indent=2),encoding='utf-8')
             controller.cancel_download()
             window.destroy()

@@ -65,7 +65,7 @@ public class UiTest {
                 assertTrue(InstrumentationRegistry.getInstrumentation().getUiAutomation().setRotation(suffix.startsWith("portrait") ? 0 : 1));
             if("true".equals(InstrumentationRegistry.getArguments().getString("populated"))) {
                 assertFalse(app.model.snapshot.optBoolean("cookies"));
-                InstrumentationRegistry.getInstrumentation().getUiAutomation().grantRuntimePermission(app.getPackageName(),android.Manifest.permission.POST_NOTIFICATIONS);
+                if (android.os.Build.VERSION.SDK_INT >= 33) InstrumentationRegistry.getInstrumentation().getUiAutomation().grantRuntimePermission(app.getPackageName(),android.Manifest.permission.POST_NOTIFICATIONS);
                 app.startForegroundService(new Intent(app,DownloadService.class).setAction("scan").putExtra("settings","{\"url\":\"http://127.0.0.1:8876/threads/qa\",\"all_pages\":true}").putExtra("force",true).putExtra("all",false));
                 deadline=System.currentTimeMillis()+30000;while(!app.model.snapshot.optString("state").equals("ready") && System.currentTimeMillis()<deadline)Thread.sleep(100);
                 assertEquals(6,app.model.items.length());
@@ -78,14 +78,34 @@ public class UiTest {
                 assertTrue(ColorUtils.calculateContrast(palette.onAccent,palette.accent)>=4.5);
                 assertTrue(ColorUtils.calculateContrast(palette.line,palette.field)>=3);
                 try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)) {
+                    if(suffix.startsWith("portrait") || suffix.startsWith("landscape")){
+                        int desired=suffix.startsWith("portrait") ?
+                                android.content.res.Configuration.ORIENTATION_PORTRAIT :
+                                android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+                        scenario.onActivity(a -> a.setRequestedOrientation(suffix.startsWith("portrait") ?
+                                android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT :
+                                android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE));
+                        java.util.concurrent.atomic.AtomicInteger actual=new java.util.concurrent.atomic.AtomicInteger();
+                        long rotationDeadline=System.currentTimeMillis()+5000;
+                        do{
+                            scenario.onActivity(a -> actual.set(a.getResources().getConfiguration().orientation));
+                            if(actual.get()==desired)break;
+                            Thread.sleep(100);
+                        }while(System.currentTimeMillis()<rotationDeadline);
+                        assertEquals("Requested device orientation",desired,actual.get());
+                        scenario.recreate();
+                    }
                     InstrumentationRegistry.getInstrumentation().waitForIdleSync();
                     scenario.onActivity(a -> {
                         android.content.res.Configuration config=a.getResources().getConfiguration();
                         if(suffix.startsWith("portrait"))assertEquals(android.content.res.Configuration.ORIENTATION_PORTRAIT,config.orientation);
                         if(suffix.startsWith("landscape"))assertEquals(android.content.res.Configuration.ORIENTATION_LANDSCAPE,config.orientation);
                         assertEquals("Actual system font scale",suffix.contains("large") ? 2f : 1f,config.fontScale,0.01f);
-                        View root=a.getWindow().getDecorView();assertTrue(find(root,"Novo").isSelected());
-                        View input=find(root,"url_thread");assertNotNull(input);assertTrue(hasLabel(root,input.getId()));
+                        View root=a.getWindow().getDecorView();assertTrue(find(root,"Início").isSelected());
+                        TextView history=(TextView)find(root,"Histórico");
+                        assertEquals(1,history.getLineCount());
+                        assertTrue(history.getPaint().measureText("Histórico")<=history.getWidth()-history.getCompoundPaddingLeft()-history.getCompoundPaddingRight()+1);
+                        View input=find(root,"url_thread");assertNotNull(input);assertEquals("Link do tópico",input.getContentDescription());
                         inspect(root,a.getResources().getDisplayMetrics().density);
                     });
                     shot(app,"ui-"+(theme==2?"dark":"light")+"-"+suffix+".png");
@@ -96,21 +116,44 @@ public class UiTest {
                         for(String key:new String[]{"incluir_arquivos","ignorar_arquivos","downloads_simultaneos"})assertTrue(hasLabel(root,find(root,key).getId()));
                         inspect(root,a.getResources().getDisplayMetrics().density);
                         ((EditText)find(root,"url_thread")).setText("https://example.invalid/threads/layout");
-                        if(app.model.items.length()>0)find(root,"Visualizar e escolher").performClick();
+                        if(app.model.items.length()>0)find(root,"Galeria").performClick();
                     });
                     InstrumentationRegistry.getInstrumentation().waitForIdleSync();
-                    scenario.onActivity(a -> {View root=a.getWindow().getDecorView();if(app.model.items.length()>0)assertNotNull(find(root,"Pré-visualização e seleção"));inspect(root,a.getResources().getDisplayMetrics().density);});
+                    scenario.onActivity(a -> {View root=a.getWindow().getDecorView();if(app.model.items.length()>0){
+                            assertNotNull(find(root,"titulo_galeria"));
+                            find(root,"Fotos").performClick();
+                            assertNull(find(root,"selecionar_2"));
+                            find(root,"Vídeos").performClick();
+                            assertNotNull(find(root,"selecionar_2"));
+                            find(root,"Todos").performClick();
+                            find(root,"selecionar_0").performClick();
+                            find(root,"selecionar_1").performClick();
+                            assertEquals("Baixar 2 arquivos",((Button)find(root,"baixar_selecionados")).getText().toString());
+                        }inspect(root,a.getResources().getDisplayMetrics().density);});
                     shot(app,"ui-gallery-"+(theme==2?"dark":"light")+"-"+suffix+".png");
+                    if(app.model.items.length()>0 && suffix.startsWith("landscape")) {
+                        scenario.onActivity(a -> {
+                            View tile=find(a.getWindow().getDecorView(),"selecionar_0");
+                            android.graphics.Rect initial=new android.graphics.Rect();
+                            assertTrue("Selection visible without scrolling",tile.getGlobalVisibleRect(initial));
+                            assertEquals(tile.getHeight(),initial.height());
+                            tile.requestRectangleOnScreen(new android.graphics.Rect(0,0,tile.getWidth(),tile.getHeight()),true);
+                            android.graphics.Rect visible=new android.graphics.Rect();
+                            assertTrue("Selection reachable after scrolling",tile.getGlobalVisibleRect(visible));
+                            assertEquals(tile.getHeight(),visible.height());
+                        });
+                        shot(app,"ui-scroll-"+(theme==2?"dark":"light")+"-"+suffix+".png");
+                    }
                     if(app.model.items.length()>0) {
                         scenario.onActivity(a -> {
-                            View root=a.getWindow().getDecorView();View toggle=find(root,"Buscar e filtrar");if(toggle!=null)toggle.performClick();
+                            View root=a.getWindow().getDecorView();find(root,"selecionar_0").performClick();find(root,"selecionar_1").performClick();View toggle=find(root,"busca_filtros");if(toggle!=null)toggle.performClick();
                         });
                         InstrumentationRegistry.getInstrumentation().waitForIdleSync();
                         scenario.onActivity(a -> {View root=a.getWindow().getDecorView();for(String key:new String[]{"busca_galeria","tipo_arquivo"})assertTrue(hasLabel(root,find(root,key).getId()));inspect(root,a.getResources().getDisplayMetrics().density);});
-                        scenario.onActivity(a -> {View toggle=find(a.getWindow().getDecorView(),"Ocultar busca e filtros");if(toggle!=null)toggle.performClick();});
+                        scenario.onActivity(a -> {View toggle=find(a.getWindow().getDecorView(),"busca_filtros");if(toggle!=null)toggle.performClick();});
                     }
                     scenario.recreate();
-                    scenario.onActivity(a -> {View root=a.getWindow().getDecorView();find(root,"Novo").performClick();assertEquals("https://example.invalid/threads/layout",((EditText)find(root,"url_thread")).getText().toString());});
+                    scenario.onActivity(a -> {View root=a.getWindow().getDecorView();find(root,"Início").performClick();assertEquals("https://example.invalid/threads/layout",((EditText)find(root,"url_thread")).getText().toString());});
                 }
             }
         } finally {prefs.edit().putInt("appearance",oldTheme).putString("url",oldUrl).putBoolean("advanced_expanded",oldAdvanced).commit();InstrumentationRegistry.getInstrumentation().getUiAutomation().setRotation(-2);}

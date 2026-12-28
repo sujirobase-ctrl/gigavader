@@ -46,33 +46,34 @@ jobs:
           python-version: "3.14"
           cache: pip
       - name: Install build dependencies
-        run: python -m pip install -r requirements.txt pytest
+        run: python -m pip install -r requirements-windows-tested.txt
       - name: Build desktop GUI
         run: pyinstaller --clean --noconfirm buidl-desktop.spec
       - name: Verify packaged GoFile parser
-        run: python tests/packaged_gofile_smoke.py dist/BUIDL-2.0.0-Teste.exe
+        run: python tests/packaged_gofile_smoke.py dist/BUIDL-2.0.0-Dark-Purple.exe
       - name: Verify packaged TLS runtime
-        run: python tests/packaged_https_smoke.py dist/BUIDL-2.0.0-Teste.exe
+        run: python tests/packaged_https_smoke.py dist/BUIDL-2.0.0-Dark-Purple.exe
       - name: Exercise the packaged Windows interface
-        run: python tests/desktop_gui_e2e.py dist/BUIDL-2.0.0-Teste.exe
+        run: python tests/desktop_gui_e2e.py dist/BUIDL-2.0.0-Dark-Purple.exe
+      - name: Verify coverage selection and clipboard
+        run: python tests/desktop_coverage_copy.py dist/BUIDL-2.0.0-Dark-Purple.exe build/clipboard-validation
       - name: Test Windows cookie capture and protected storage
         run: |
           python -m pytest tests/test_browser_session.py -q
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python tests/windows_login_e2e.py dist/BUIDL-2.0.0-Teste.exe
+          python tests/windows_login_e2e.py dist/BUIDL-2.0.0-Dark-Purple.exe
       - name: Collect GUI artifact
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force release | Out-Null
-          Copy-Item dist/BUIDL-2.0.0-Teste.exe release/BUIDL-2.0.0-Teste.exe
+          Copy-Item dist/BUIDL-2.0.0-Dark-Purple.exe release/simpdl_v1.exe
       - uses: actions/upload-artifact@v4
         with:
           name: BUIDL-Windows-GUI
-          path: release/BUIDL-2.0.0-Teste.exe
+          path: release/simpdl_v1.exe
           if-no-files-found: error
 
   android:
-    if: github.event_name == 'workflow_dispatch'
     name: Android APK
     runs-on: ubuntu-latest
     steps:
@@ -121,9 +122,9 @@ jobs:
       - name: Collect APK artifact
         run: |
           mkdir release
-          cp android/app/build/outputs/apk/debug/app-debug.apk release/BUIDL-2.0.0-Android.apk
+          cp android/app/build/outputs/apk/debug/app-debug.apk release/simpdl_v1.apk
       - uses: actions/upload-artifact@v4
         with:
           name: BUIDL-Android-APK
-          path: release/BUIDL-2.0.0-Android.apk
+          path: release/simpdl_v1.apk
           if-no-files-found: error

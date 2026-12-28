@@ -99,7 +99,7 @@ public class DestinationTest {
             screen.onActivity(a -> {openGallery(a);click(a,"baixar_selecionados");});
             until(() -> model.snapshot.optInt("skipped")==1 && !model.snapshot.optBoolean("busy"));
             assertEquals(scans,model.snapshot.optInt("scan_count"));assertEquals(1,files(model).length());
-            screen.onActivity(a -> {click(a,"Downloads");click(a,"Abrir arquivos");});
+            screen.onActivity(a -> {click(a,"Fila");click(a,"Abrir arquivos");});
             Thread.sleep(600);
             AtomicReference<Boolean> listed=new AtomicReference<>(false);
             screen.onActivity(a -> listed.set(find(a.getWindow().getDecorView(),"Abrir / visualizar")!=null));assertTrue(listed.get());

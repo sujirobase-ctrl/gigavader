@@ -36,6 +36,8 @@ public final class PreviewMedia extends MediaDataSource {
                 MediaMetadataRetriever codec=new MediaMetadataRetriever();
                 try {
                     codec.setDataSource(source);
+                    String millis=codec.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);
+                    if(millis!=null)model.durations.put(queue+":"+index,Long.parseLong(millis)/1000);
                     int w=Integer.parseInt(codec.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH));
                     int h=Integer.parseInt(codec.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT));
                     if(w<=0||h<=0||(long)w*h>8_294_400)throw new IOException("Resolução de prévia excedida");
